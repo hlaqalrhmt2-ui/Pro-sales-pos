@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -35,10 +34,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,7 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,10 +73,10 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.StoreSettings
 import com.example.ui.components.ProSalesEmptyState
+import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.StockStatusPill
-import com.example.ui.components.buildReceiptShareText
 import com.example.ui.components.formatCurrency
-import com.example.ui.components.shareArabicText
+import com.example.ui.components.toPrintable
 import com.example.ui.state.UiState
 import com.example.ui.theme.LocalProSalesColors
 
@@ -201,7 +195,9 @@ fun PosScreen(
                             },
                             singleLine = true,
                             shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pos_search_input")
                         )
                     }
 
@@ -298,7 +294,8 @@ fun PosScreen(
                                             product = product,
                                             currency = currency,
                                             inCartQty = cartQuantitiesMap[product.id] ?: 0L,
-                                            onClick = { onAddToCart(product) }
+                                            onAdd = { onAddToCart(product) },
+                                            onDecrement = { onDecrementFromCart(product.id) }
                                         )
                                     }
                                 }
@@ -449,9 +446,8 @@ fun PosScreen(
     }
 
     latestReceipt?.let { receipt ->
-        DigitalReceiptDialog(
-            storeName = storeSettings.storeName,
-            receipt = receipt,
+        ProfessionalReceiptPreviewModal(
+            receipt = receipt.toPrintable(storeSettings.storeName),
             onDismiss = onDismissReceipt
         )
     }
@@ -462,11 +458,12 @@ private fun PosProductTile(
     product: Product,
     currency: CurrencyConfig,
     inCartQty: Long,
-    onClick: () -> Unit
+    onAdd: () -> Unit,
+    onDecrement: () -> Unit
 ) {
     val isAvailable = !product.outOfStock()
     Card(
-        onClick = onClick,
+        onClick = onAdd,
         enabled = isAvailable,
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
@@ -483,6 +480,7 @@ private fun PosProductTile(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (isAvailable) 1f else 0.55f)
+            .testTag("pos_product_tile_${product.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -536,7 +534,50 @@ private fun PosProductTile(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
-            StockStatusPill(product = product)
+            if (inCartQty > 0L) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        IconButton(onClick = onDecrement) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "إنقاص كمية ${product.name}",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = "$inCartQty ${product.unit}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = onAdd,
+                            enabled = inCartQty < product.quantity
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "زيادة كمية ${product.name}",
+                                tint = if (inCartQty < product.quantity) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                }
+                            )
+                        }
+                    }
+                }
+            } else {
+                StockStatusPill(product = product)
+            }
         }
     }
 }
@@ -563,6 +604,11 @@ private fun CartCheckoutContent(
     onClearCart: () -> Unit,
     onConfirmSale: () -> Unit
 ) {
+    val semantic = LocalProSalesColors.current
+    var cashReceivedStr by remember(cartItems.isEmpty()) { mutableStateOf("") }
+    val cashReceived = cashReceivedStr.toDoubleOrNull()
+    val totalUnits = remember(cartItems) { cartItems.sumOf { it.quantity } }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -574,12 +620,18 @@ private fun CartCheckoutContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "فاتورة البيع الحالية",
+                text = "سلة المشتريات والفاتورة",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             if (cartItems.isNotEmpty()) {
-                TextButton(onClick = onClearCart) {
+                TextButton(
+                    onClick = {
+                        cashReceivedStr = ""
+                        onClearCart()
+                    },
+                    modifier = Modifier.testTag("clear_cart_button")
+                ) {
                     Text("إفراغ السلة")
                 }
             }
@@ -589,7 +641,7 @@ private fun CartCheckoutContent(
             ProSalesEmptyState(
                 icon = Icons.Rounded.PointOfSale,
                 title = "السلة فارغة",
-                description = "اضغط على أي منتج لإضافته إلى الفاتورة.",
+                description = "اضغط على أي منتج لإضافته إلى سلة المشتريات وحساب الإجمالي تلقائياً.",
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -634,7 +686,10 @@ private fun CartCheckoutContent(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
-                            IconButton(onClick = { onIncrement(line.product) }) {
+                            IconButton(
+                                onClick = { onIncrement(line.product) },
+                                enabled = line.quantity < line.product.quantity
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = "زيادة الكمية"
@@ -679,66 +734,116 @@ private fun CartCheckoutContent(
                     singleLine = true,
                     modifier = Modifier.weight(0.9f)
                 )
-                OutlinedTextField(
-                    value = invoiceNote,
-                    onValueChange = { if (it.length <= 200) onNoteChange(it) },
-                    label = { Text("ملاحظة (اختياري)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.3f)
-                )
+                if (selectedPaymentMethod == PaymentMethod.CASH) {
+                    OutlinedTextField(
+                        value = cashReceivedStr,
+                        onValueChange = { cashReceivedStr = it },
+                        label = { Text("المدفوع (${currency.symbol})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = invoiceNote,
+                        onValueChange = { if (it.length <= 200) onNoteChange(it) },
+                        label = { Text("ملاحظة (اختياري)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.3f)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            if (discountValue > 0.0 || taxAmount > 0.0) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("المجموع الفرعي", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatCurrency(subtotalAmount, currency), style = MaterialTheme.typography.bodySmall)
-                }
-                if (discountValue > 0.0) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("الخصم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                        Text("-${formatCurrency(discountValue, currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    }
-                }
-                if (taxAmount > 0.0) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("الضريبة (${taxRatePercent.toInt()}%)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(formatCurrency(taxAmount, currency), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "الإجمالي المستحق",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = formatCurrency(totalAmount, currency),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "المجموع الفرعي (${cartItems.size} صنف • $totalUnits وحدة)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatCurrency(subtotalAmount, currency),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (discountValue > 0.0) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("الخصم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text("-${formatCurrency(discountValue, currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                    if (taxAmount > 0.0) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("الضريبة (${taxRatePercent.toInt()}%)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatCurrency(taxAmount, currency), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "الإجمالي المستحق",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = formatCurrency(totalAmount, currency),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (selectedPaymentMethod == PaymentMethod.CASH && cashReceived != null && cashReceived > 0.0) {
+                        val change = cashReceived - totalAmount
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (change >= 0.0) "الباقي للعميل" else "المتبقي على العميل",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (change >= 0.0) semantic.success else semantic.danger,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatCurrency(kotlin.math.abs(change), currency),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (change >= 0.0) semantic.success else semantic.danger,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
             Button(
-                onClick = onConfirmSale,
+                onClick = {
+                    cashReceivedStr = ""
+                    onConfirmSale()
+                },
                 enabled = !isBusy,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
@@ -769,145 +874,3 @@ private fun CartCheckoutContent(
     }
 }
 
-@Composable
-private fun DigitalReceiptDialog(
-    storeName: String,
-    receipt: CheckoutReceipt,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val semantic = LocalProSalesColors.current
-    val cur = receipt.currency
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = "تم البيع بنجاح",
-                tint = semantic.success,
-                modifier = Modifier.size(40.dp)
-            )
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "تم إصدار الفاتورة بنجاح",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "رقم الفاتورة: ${receipt.invoiceNumber}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                receipt.items.forEach { line ->
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "${line.product.name} × ${line.quantity}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = formatCurrency(line.lineTotal, cur),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                HorizontalDivider()
-                if (receipt.discountAmount > 0.0) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("الخصم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                        Text("-${formatCurrency(receipt.discountAmount, cur)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    }
-                }
-                if (receipt.taxAmount > 0.0) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("الضريبة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(formatCurrency(receipt.taxAmount, cur), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "الإجمالي (${receipt.paymentMethod.arabicLabel})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = formatCurrency(receipt.totalAmount, cur),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (receipt.lowStockAlerts.isNotEmpty()) {
-                    Surface(
-                        color = semantic.warningContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = "تنبيه مخزون منخفض",
-                                tint = semantic.warning,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "انخفض المخزون تحت الحد الأدنى: " +
-                                    receipt.lowStockAlerts.joinToString("، ") { "${it.name} (${it.quantity})" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = semantic.warning
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = {
-                    val body = buildReceiptShareText(storeName, receipt)
-                    shareArabicText(context, "فاتورة ${receipt.invoiceNumber}", body)
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "مشاركة الفاتورة",
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("مشاركة")
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("تم")
-            }
-        }
-    )
-}

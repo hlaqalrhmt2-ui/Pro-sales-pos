@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -34,6 +36,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,15 +48,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
+import com.example.ui.components.PrintableReceipt
 import com.example.ui.components.ProSalesEmptyState
+import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.buildSaleHistoryShareText
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatTimestampArabic
+import com.example.ui.components.printSalesReportOnDevice
 import com.example.ui.components.shareArabicText
+import com.example.ui.components.shareReceiptPdf
+import com.example.ui.components.toPrintable
 import com.example.ui.state.UiState
 import com.example.ui.theme.LocalProSalesColors
 import java.util.Calendar
@@ -71,6 +80,7 @@ fun SalesHistoryScreen(
 ) {
     var todayOnly by remember { mutableStateOf(false) }
     var selectedSale by remember { mutableStateOf<Sale?>(null) }
+    var previewPrintableReceipt by remember { mutableStateOf<PrintableReceipt?>(null) }
     val context = LocalContext.current
     val semantic = LocalProSalesColors.current
     val currency = storeSettings.currency
@@ -108,37 +118,71 @@ fun SalesHistoryScreen(
                 Text(
                     text = "سجل المبيعات والفواتير",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (filteredSales.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = {
-                            val totalSum = filteredSales.sumOf { it.totalAmount }
-                            val totalProfit = filteredSales.sumOf { it.estimatedProfit }
-                            val periodTitle = if (todayOnly) "تقرير مبيعات اليوم" else "تقرير المبيعات الشامل"
-                            val report = buildString {
-                                appendLine("$periodTitle - ${storeSettings.storeName}")
-                                appendLine("عدد الفواتير: ${filteredSales.size}")
-                                appendLine("إجمالي المبيعات: ${formatCurrency(totalSum, currency)}")
-                                if (totalProfit > 0.0) {
-                                    appendLine("صافي الربح التقديري: ${formatCurrency(totalProfit, currency)}")
-                                }
-                                appendLine("----------------------------")
-                                filteredSales.take(15).forEach { s ->
-                                    appendLine("${s.invoiceNumber} | ${formatCurrency(s.totalAmount, s.resolvedCurrency())} (${s.resolvedPaymentMethod().arabicLabel})")
-                                }
-                            }
-                            shareArabicText(context, periodTitle, report)
-                        },
-                        modifier = Modifier.testTag("share_sales_report_button")
+                    val periodTitle = if (todayOnly) "تقرير مبيعات اليوم" else "تقرير المبيعات الشامل"
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "مشاركة التقرير",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("مشاركة التقرير")
+                        OutlinedButton(
+                            onClick = {
+                                printSalesReportOnDevice(
+                                    context = context,
+                                    storeName = storeSettings.storeName,
+                                    reportTitle = periodTitle,
+                                    sales = filteredSales,
+                                    currency = currency
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("print_sales_report_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Print,
+                                contentDescription = "طباعة التقرير",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("طباعة")
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val totalSum = filteredSales.sumOf { it.totalAmount }
+                                val totalProfit = filteredSales.sumOf { it.estimatedProfit }
+                                val report = buildString {
+                                    appendLine("$periodTitle - ${storeSettings.storeName}")
+                                    appendLine("عدد الفواتير: ${filteredSales.size}")
+                                    appendLine("إجمالي المبيعات: ${formatCurrency(totalSum, currency)}")
+                                    if (totalProfit > 0.0) {
+                                        appendLine("صافي الربح التقديري: ${formatCurrency(totalProfit, currency)}")
+                                    }
+                                    appendLine("----------------------------")
+                                    filteredSales.take(15).forEach { s ->
+                                        appendLine("${s.invoiceNumber} | ${formatCurrency(s.totalAmount, s.resolvedCurrency())} (${s.resolvedPaymentMethod().arabicLabel})")
+                                    }
+                                }
+                                shareArabicText(context, periodTitle, report)
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("share_sales_report_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "مشاركة التقرير",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("مشاركة")
+                        }
                     }
                 }
             }
@@ -427,6 +471,49 @@ fun SalesHistoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Button(
+                        onClick = {
+                            val items = (saleItemsState as? UiState.Success)?.data.orEmpty()
+                            previewPrintableReceipt = sale.toPrintable(storeSettings.storeName, items)
+                        },
+                        enabled = saleItemsState is UiState.Success,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("preview_print_invoice_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Print,
+                            contentDescription = "معاينة وطباعة الفاتورة",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("معاينة وطباعة")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            val items = (saleItemsState as? UiState.Success)?.data.orEmpty()
+                            shareReceiptPdf(context, sale.toPrintable(storeSettings.storeName, items))
+                        },
+                        enabled = saleItemsState is UiState.Success,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("share_invoice_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = "مشاركة الفاتورة PDF",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("مشاركة PDF")
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     OutlinedButton(
                         onClick = {
                             val items = (saleItemsState as? UiState.Success)?.data.orEmpty()
@@ -436,22 +523,25 @@ fun SalesHistoryScreen(
                         enabled = saleItemsState is UiState.Success,
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("share_sale_invoice_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
-                            contentDescription = "مشاركة الفاتورة",
+                            contentDescription = "مشاركة نص الفاتورة",
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("مشاركة الفاتورة")
+                        Text("مشاركة كنص")
                     }
-                    Button(
+                    TextButton(
                         onClick = {
                             selectedSale = null
                             onClearSelectedSale()
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Text("إغلاق")
                     }
@@ -459,6 +549,13 @@ fun SalesHistoryScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
+    }
+
+    previewPrintableReceipt?.let { printable ->
+        ProfessionalReceiptPreviewModal(
+            receipt = printable,
+            onDismiss = { previewPrintableReceipt = null }
+        )
     }
 }
 

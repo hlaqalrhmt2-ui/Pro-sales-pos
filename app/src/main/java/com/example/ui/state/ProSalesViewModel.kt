@@ -48,6 +48,10 @@ data class DashboardMetrics(
     val todayInvoicesCount: Int = 0,
     val todayUnitsSold: Long = 0L,
     val todayAverageBasket: Double = 0.0,
+    val allTimeSalesTotal: Double = 0.0,
+    val allTimeProfitTotal: Double = 0.0,
+    val allTimeInvoicesCount: Int = 0,
+    val allTimeUnitsSold: Long = 0L,
     val totalProductsCount: Int = 0,
     val totalInventoryValue: Double = 0.0,
     val lowStockProducts: List<Product> = emptyList(),
@@ -442,12 +446,21 @@ class ProSalesViewModel(
             )
         }
 
+        val allTimeTotal = sales.sumOf { it.totalAmount }
+        val allTimeProfit = sales.sumOf { it.estimatedProfit }
+        val allTimeInvoices = sales.size
+        val allTimeUnits = sales.sumOf { it.totalUnits }
+
         return DashboardMetrics(
             todaySalesTotal = todayTotal,
             todayProfitTotal = todayProfit,
             todayInvoicesCount = todayInvoices,
             todayUnitsSold = todayUnits,
             todayAverageBasket = avgBasket,
+            allTimeSalesTotal = allTimeTotal,
+            allTimeProfitTotal = allTimeProfit,
+            allTimeInvoicesCount = allTimeInvoices,
+            allTimeUnitsSold = allTimeUnits,
             totalProductsCount = products.size,
             totalInventoryValue = inventoryValue,
             lowStockProducts = lowStock,

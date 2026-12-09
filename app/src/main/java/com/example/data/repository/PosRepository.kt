@@ -36,6 +36,9 @@ class PosRepository(
     fun observeSales(): Flow<List<Sale>> =
         dao.observeSales().map { list -> list.map { it.toDomain() } }
 
+    fun observeTodaySales(startOfDayMillis: Long): Flow<List<Sale>> =
+        dao.observeSalesSince(startOfDayMillis).map { list -> list.map { it.toDomain() } }
+
     suspend fun addCategory(name: String, colorHex: String = "#2563EB"): Result<String> {
         return try {
             val trimmed = name.trim()

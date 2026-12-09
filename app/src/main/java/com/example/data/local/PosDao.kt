@@ -78,6 +78,9 @@ interface PosDao {
     @Query("SELECT * FROM sales ORDER BY createdAtMillis DESC")
     fun observeSales(): Flow<List<SaleEntity>>
 
+    @Query("SELECT * FROM sales WHERE createdAtMillis >= :startMillis ORDER BY createdAtMillis DESC")
+    fun observeSalesSince(startMillis: Long): Flow<List<SaleEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSale(sale: SaleEntity)
 
@@ -86,4 +89,7 @@ interface PosDao {
 
     @Query("SELECT * FROM sale_items WHERE saleId = :saleId ORDER BY createdAtMillis ASC")
     suspend fun getSaleItems(saleId: String): List<SaleItemEntity>
+
+    @Query("DELETE FROM sales WHERE id = :saleId")
+    suspend fun deleteSaleById(saleId: String)
 }

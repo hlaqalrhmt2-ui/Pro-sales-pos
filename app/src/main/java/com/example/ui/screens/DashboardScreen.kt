@@ -22,13 +22,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AddShoppingCart
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +70,7 @@ import com.example.ui.components.MetricStatCard
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.SevenDaySalesChart
 import com.example.ui.components.StockStatusPill
+import com.example.ui.components.TopSellingProductsChart
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatNumber
 import com.example.ui.state.DashboardMetrics
@@ -280,6 +284,33 @@ fun DashboardScreen(
                 }
             }
 
+            // Overall Totals Summary Row (All-Time Sales + Total Profit/Units)
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MetricStatCard(
+                        title = "إجمالي المبيعات الكلي",
+                        value = formatCurrency(metrics.allTimeSalesTotal, currency),
+                        subtitle = "${metrics.allTimeInvoicesCount} فاتورة إجمالاً",
+                        icon = Icons.Rounded.Payments,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        tintBg = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricStatCard(
+                        title = "إجمالي الربح الكلي",
+                        value = formatCurrency(metrics.allTimeProfitTotal, currency),
+                        subtitle = "${formatNumber(metrics.allTimeUnitsSold)} قطعة مباعة",
+                        icon = Icons.Rounded.ReceiptLong,
+                        tint = semantic.success,
+                        tintBg = semantic.successContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             // KPI Summary Pair: Inventory & Low Stock Alerts
             item {
                 val hasLowStock = metrics.lowStockProducts.isNotEmpty()
@@ -340,7 +371,7 @@ fun DashboardScreen(
                                     .background(MaterialTheme.colorScheme.secondaryContainer)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.TrendingUp,
+                                    imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                     contentDescription = "اتجاه المبيعات",
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(18.dp)
@@ -495,6 +526,49 @@ fun DashboardScreen(
                             )
                         }
                     } else {
+                        item {
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.BarChart,
+                                                contentDescription = "الرسم البياني للمنتجات الأكثر طلباً",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "الرسم البياني للمنتجات الأكثر طلباً",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    TopSellingProductsChart(
+                                        products = metrics.topSellingProducts,
+                                        currency = currency
+                                    )
+                                }
+                            }
+                        }
+
                         itemsIndexed(
                             items = metrics.topSellingProducts,
                             key = { _, prod -> prod.id }

@@ -55,10 +55,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
@@ -332,6 +334,139 @@ fun SevenDaySalesChart(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun TopSellingProductsChart(
+    products: List<Product>,
+    currency: CurrencyConfig,
+    modifier: Modifier = Modifier
+) {
+    val palette = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.tertiary,
+        LocalProSalesColors.current.heroEnd,
+        LocalProSalesColors.current.warning
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val topList = remember(products) { products.take(5) }
+    val totalUnitsAcrossTop = remember(topList) { topList.sumOf { it.totalSold } }
+    val maxSold = remember(topList) { (topList.maxOfOrNull { it.totalSold } ?: 0L).coerceAtLeast(1L) }
+
+    if (topList.isEmpty() || totalUnitsAcrossTop <= 0L) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            shape = MaterialTheme.shapes.small,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "سيظهر الرسم البياني لأكثر المنتجات مبيعاً تلقائياً فور إتمام أول عملية بيع.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+        return
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        // Proportional stacked summary bar
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(RoundedCornerShape(50))
+        ) {
+            var cursorX = if (isRtl) size.width else 0f
+            topList.forEachIndexed { idx, prod ->
+                if (prod.totalSold > 0L) {
+                    val share = prod.totalSold.toFloat() / totalUnitsAcrossTop.toFloat()
+                    val segWidth = (size.width * share).coerceAtLeast(6.dp.toPx())
+                    val left = if (isRtl) (cursorX - segWidth).coerceAtLeast(0f) else cursorX
+                    drawRect(
+                        color = palette[idx % palette.size],
+                        topLeft = Offset(left, 0f),
+                        size = Size(segWidth, size.height)
+                    )
+                    cursorX = if (isRtl) left else (left + segWidth)
+                }
+            }
+        }
+
+        // Individual horizontal ranked bars
+        topList.forEachIndexed { index, product ->
+            val barColor = palette[index % palette.size]
+            val ratio = (product.totalSold.toFloat() / maxSold.toFloat()).coerceIn(0f, 1f)
+            val pct = ((product.totalSold * 100.0) / totalUnitsAcrossTop.toDouble()).toInt()
+            val estRevenue = product.totalSold * product.price
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(barColor)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = product.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${formatNumber(product.totalSold)} ${product.unit} ($pct%) • ${formatCurrency(estRevenue, currency)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                ) {
+                    val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = corner
+                    )
+                    if (product.totalSold > 0L) {
+                        val fillWidth = (size.width * ratio).coerceAtLeast(10.dp.toPx())
+                        val left = if (isRtl) size.width - fillWidth else 0f
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                listOf(barColor, barColor.copy(alpha = 0.72f))
+                            ),
+                            topLeft = Offset(left, 0f),
+                            size = Size(fillWidth, size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
             }
         }
     }

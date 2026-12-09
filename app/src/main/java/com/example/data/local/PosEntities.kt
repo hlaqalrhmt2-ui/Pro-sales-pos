@@ -1,6 +1,8 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.data.model.Category
 import com.example.data.model.Product
@@ -55,7 +57,10 @@ data class ProductEntity(
     )
 }
 
-@Entity(tableName = "sales")
+@Entity(
+    tableName = "sales",
+    indices = [Index(value = ["createdAtMillis"])]
+)
 data class SaleEntity(
     @PrimaryKey val id: String,
     val invoiceNumber: String,
@@ -88,7 +93,18 @@ data class SaleEntity(
     )
 }
 
-@Entity(tableName = "sale_items")
+@Entity(
+    tableName = "sale_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = SaleEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["saleId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["saleId"])]
+)
 data class SaleItemEntity(
     @PrimaryKey val id: String,
     val saleId: String,

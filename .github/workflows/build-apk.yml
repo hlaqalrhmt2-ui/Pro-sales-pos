@@ -30,7 +30,14 @@ jobs:
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "${SDK_DIR}/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "${SDK_DIR}/licenses/android-sdk-preview-license"
           printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "${SDK_DIR}/licenses/google-gdk-license"
-          yes | "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" --licenses || yes | sdkmanager --licenses || true
+          SDKMGR="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(command -v sdkmanager || true)"
+          fi
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+            "$SDKMGR" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
 
       - name: Prepare debug keystore
         run: |
@@ -42,9 +49,14 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          if ! ./gradlew :app:assembleDebug --no-daemon --console=plain --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+          if ! ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --console=plain --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8" \
             2>&1 | tee gradle_build.log; then
+            ERR_MSG=$(grep -A 6 -E 'FAILURE:|ERROR:|Execution failed|Exception' gradle_build.log | tail -n 12 | tr '\n' ' ' | sed 's/  */ /g')
+            if [ -z "$ERR_MSG" ]; then
+              ERR_MSG=$(tail -n 10 gradle_build.log | tr '\n' ' ')
+            fi
+            echo "::error title=Gradle Build Error::${ERR_MSG}"
             echo "### سبب فشل البناء" >> "$GITHUB_STEP_SUMMARY"
             echo '```text' >> "$GITHUB_STEP_SUMMARY"
             tail -n 35 gradle_build.log >> "$GITHUB_STEP_SUMMARY"

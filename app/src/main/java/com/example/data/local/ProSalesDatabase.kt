@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         SaleEntity::class,
         SaleItemEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class ProSalesDatabase : RoomDatabase() {
@@ -22,6 +24,15 @@ abstract class ProSalesDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: ProSalesDatabase? = null
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sales ADD COLUMN orderNumber TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE sales ADD COLUMN orderType TEXT NOT NULL DEFAULT 'TAKEAWAY'")
+                db.execSQL("ALTER TABLE sales ADD COLUMN customerName TEXT")
+                db.execSQL("ALTER TABLE sale_items ADD COLUMN addOns TEXT")
+            }
+        }
+
         fun getInstance(context: Context): ProSalesDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -29,6 +40,7 @@ abstract class ProSalesDatabase : RoomDatabase() {
                     ProSalesDatabase::class.java,
                     "prosales_pos.db"
                 )
+                    .addMigrations(MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

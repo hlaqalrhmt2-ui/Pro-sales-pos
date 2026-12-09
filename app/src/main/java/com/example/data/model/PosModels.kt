@@ -41,6 +41,17 @@ enum class PaymentMethod(val arabicLabel: String) {
     }
 }
 
+enum class OrderType(val arabicLabel: String) {
+    TAKEAWAY("سفري"),
+    DINE_IN("محلي"),
+    DELIVERY("توصيل");
+
+    companion object {
+        fun fromRaw(raw: String?): OrderType =
+            entries.firstOrNull { it.name == raw } ?: TAKEAWAY
+    }
+}
+
 data class Category(
     val id: String = "",
     val name: String = "",
@@ -71,6 +82,9 @@ data class Product(
 data class Sale(
     val id: String = "",
     val invoiceNumber: String = "",
+    val orderNumber: String = "",
+    val orderType: String = OrderType.TAKEAWAY.name,
+    val customerName: String? = null,
     val subtotalAmount: Double = 0.0,
     val discountAmount: Double = 0.0,
     val taxAmount: Double = 0.0,
@@ -85,6 +99,8 @@ data class Sale(
 ) {
     fun resolvedPaymentMethod(): PaymentMethod = PaymentMethod.fromRaw(paymentMethod)
     fun resolvedCurrency(): CurrencyConfig = CurrencyConfig.fromCode(currencyCode)
+    fun resolvedOrderType(): OrderType = OrderType.fromRaw(orderType)
+    fun displayOrderNumber(): String = orderNumber.ifBlank { "#${invoiceNumber.takeLast(4)}" }
 }
 
 data class SaleItem(
@@ -96,12 +112,14 @@ data class SaleItem(
     val costPrice: Double = 0.0,
     val quantity: Long = 0L,
     val lineTotal: Double = 0.0,
+    val addOns: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
 data class CartLineItem(
     val product: Product,
-    val quantity: Long
+    val quantity: Long,
+    val addOns: String = ""
 ) {
     val lineTotal: Double get() = product.price * quantity
 }
@@ -109,6 +127,9 @@ data class CartLineItem(
 data class CheckoutReceipt(
     val saleId: String,
     val invoiceNumber: String,
+    val orderNumber: String,
+    val orderType: OrderType = OrderType.TAKEAWAY,
+    val customerName: String? = null,
     val subtotalAmount: Double,
     val discountAmount: Double,
     val taxAmount: Double,

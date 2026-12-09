@@ -10,6 +10,7 @@ import com.example.data.model.CartLineItem
 import com.example.data.model.Category
 import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
+import com.example.data.model.OrderType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.Sale
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -232,16 +234,28 @@ class PosRepository(
         discountAmount: Double,
         taxRatePercent: Double,
         currency: CurrencyConfig,
-        note: String?
+        note: String?,
+        orderType: OrderType = OrderType.TAKEAWAY,
+        customerName: String? = null
     ): Result<CheckoutReceipt> {
         return try {
             require(cartItems.isNotEmpty()) { "السلة فارغة" }
             val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+            val cleanCustomerName = customerName?.trim()?.takeIf { it.isNotEmpty() }?.take(60)
             val saleId = UUID.randomUUID().toString()
             val invoiceNumber = generateInvoiceNumber()
             val now = System.currentTimeMillis()
+            val startOfToday = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
             val receipt = db.withTransaction {
+                val todayOrderCount = dao.countSalesSince(startOfToday)
+                val orderNumber = "#${101 + todayOrderCount}"
                 val lowStockAfterSale = mutableListOf<Product>()
                 val saleItemEntities = mutableListOf<SaleItemEntity>()
                 var subtotal = 0.0
@@ -284,6 +298,7 @@ class PosRepository(
                         lowStockAfterSale += updatedDomain
                     }
 
+                    val cleanAddOns = line.addOns.trim().takeIf { it.isNotEmpty() }?.take(160)
                     saleItemEntities += SaleItemEntity(
                         id = UUID.randomUUID().toString(),
                         saleId = saleId,
@@ -293,6 +308,7 @@ class PosRepository(
                         costPrice = current.costPrice,
                         quantity = line.quantity,
                         lineTotal = lineTotal,
+                        addOns = cleanAddOns,
                         createdAtMillis = now
                     )
                 }
@@ -307,6 +323,9 @@ class PosRepository(
                     SaleEntity(
                         id = saleId,
                         invoiceNumber = invoiceNumber,
+                        orderNumber = orderNumber,
+                        orderType = orderType.name,
+                        customerName = cleanCustomerName,
                         subtotalAmount = subtotal,
                         discountAmount = safeDiscount,
                         taxAmount = taxAmount,
@@ -325,6 +344,9 @@ class PosRepository(
                 CheckoutReceipt(
                     saleId = saleId,
                     invoiceNumber = invoiceNumber,
+                    orderNumber = orderNumber,
+                    orderType = orderType,
+                    customerName = cleanCustomerName,
                     subtotalAmount = subtotal,
                     discountAmount = safeDiscount,
                     taxAmount = taxAmount,

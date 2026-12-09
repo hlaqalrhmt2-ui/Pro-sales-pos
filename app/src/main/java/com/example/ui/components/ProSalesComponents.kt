@@ -107,12 +107,19 @@ fun shareArabicText(context: Context, subject: String, text: String) {
 
 fun buildReceiptShareText(storeName: String, receipt: CheckoutReceipt): String {
     val sb = StringBuilder()
-    sb.appendLine("فاتورة مبيعات - $storeName")
+    sb.appendLine("إيصال طلب - $storeName")
+    sb.appendLine("رقم الطلب: ${receipt.orderNumber} (${receipt.orderType.arabicLabel})")
+    if (!receipt.customerName.isNullOrBlank()) {
+        sb.appendLine("العميل / الطاولة: ${receipt.customerName}")
+    }
     sb.appendLine("رقم الفاتورة: ${receipt.invoiceNumber}")
     sb.appendLine("طريقة الدفع: ${receipt.paymentMethod.arabicLabel}")
     sb.appendLine("----------------------------")
     receipt.items.forEach { line ->
         sb.appendLine("${line.product.name} × ${line.quantity} = ${formatCurrency(line.lineTotal, receipt.currency)}")
+        if (line.addOns.isNotBlank()) {
+            sb.appendLine("   + إضافات: ${line.addOns}")
+        }
     }
     sb.appendLine("----------------------------")
     if (receipt.discountAmount > 0.0) {
@@ -124,7 +131,7 @@ fun buildReceiptShareText(storeName: String, receipt: CheckoutReceipt): String {
     }
     sb.appendLine("الإجمالي المستحق: ${formatCurrency(receipt.totalAmount, receipt.currency)}")
     if (!receipt.note.isNullOrBlank()) {
-        sb.appendLine("ملاحظة: ${receipt.note}")
+        sb.appendLine("إضافات وملاحظات الطلب: ${receipt.note}")
     }
     sb.appendLine("شكراً لتعاملكم معنا!")
     return sb.toString()
@@ -137,13 +144,20 @@ fun buildSaleHistoryShareText(
 ): String {
     val cur = sale.resolvedCurrency()
     val sb = StringBuilder()
-    sb.appendLine("فاتورة مبيعات - $storeName")
+    sb.appendLine("إيصال طلب - $storeName")
+    sb.appendLine("رقم الطلب: ${sale.displayOrderNumber()} (${sale.resolvedOrderType().arabicLabel})")
+    if (!sale.customerName.isNullOrBlank()) {
+        sb.appendLine("العميل / الطاولة: ${sale.customerName}")
+    }
     sb.appendLine("رقم الفاتورة: ${sale.invoiceNumber}")
     sb.appendLine("التاريخ: ${formatTimestampArabic(sale.createdAtMillis)}")
     sb.appendLine("طريقة الدفع: ${sale.resolvedPaymentMethod().arabicLabel}")
     sb.appendLine("----------------------------")
     items.forEach { item ->
         sb.appendLine("${item.productName} × ${item.quantity} = ${formatCurrency(item.lineTotal, cur)}")
+        if (!item.addOns.isNullOrBlank()) {
+            sb.appendLine("   + إضافات: ${item.addOns}")
+        }
     }
     sb.appendLine("----------------------------")
     if (sale.discountAmount > 0.0) {
@@ -154,6 +168,9 @@ fun buildSaleHistoryShareText(
         sb.appendLine("الضريبة: ${formatCurrency(sale.taxAmount, cur)}")
     }
     sb.appendLine("الإجمالي: ${formatCurrency(sale.totalAmount, cur)}")
+    if (!sale.note.isNullOrBlank()) {
+        sb.appendLine("ملاحظات الطلب: ${sale.note}")
+    }
     return sb.toString()
 }
 

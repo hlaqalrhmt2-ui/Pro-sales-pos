@@ -322,17 +322,25 @@ fun SalesHistoryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "فاتورة ${sale.invoiceNumber}",
+                            text = "طلب ${sale.displayOrderNumber()} • ${sale.resolvedOrderType().arabicLabel}",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = formatTimestampArabic(sale.createdAtMillis),
+                            text = "فاتورة ${sale.invoiceNumber} • ${formatTimestampArabic(sale.createdAtMillis)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (!sale.customerName.isNullOrBlank()) {
+                            Text(
+                                text = "العميل / الطاولة: ${sale.customerName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -370,27 +378,47 @@ fun SalesHistoryScreen(
 
                     is UiState.Success -> {
                         saleItemsState.data.forEach { item ->
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.productName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${formatCurrency(item.unitPrice, saleCurrency)} × ${item.quantity}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
-                                        text = item.productName,
+                                        text = formatCurrency(item.lineTotal, saleCurrency),
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "${formatCurrency(item.unitPrice, saleCurrency)} × ${item.quantity}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
-                                Text(
-                                    text = formatCurrency(item.lineTotal, saleCurrency),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                if (!item.addOns.isNullOrBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "+ إضافات: ${item.addOns}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -581,15 +609,20 @@ private fun SaleInvoiceCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = sale.invoiceNumber,
+                    text = "طلب ${sale.displayOrderNumber()} (${sale.resolvedOrderType().arabicLabel})" +
+                        if (!sale.customerName.isNullOrBlank()) " • ${sale.customerName}" else "",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${formatTimestampArabic(sale.createdAtMillis)} • ${sale.totalUnits} وحدة",
+                    text = "${sale.invoiceNumber} • ${formatTimestampArabic(sale.createdAtMillis)} • ${sale.totalUnits} وحدة",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))

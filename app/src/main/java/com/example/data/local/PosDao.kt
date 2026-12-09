@@ -90,6 +90,9 @@ interface PosDao {
     @Query("SELECT * FROM sale_items WHERE saleId = :saleId ORDER BY createdAtMillis ASC")
     suspend fun getSaleItems(saleId: String): List<SaleItemEntity>
 
+    @Query("SELECT COUNT(*) FROM sales WHERE createdAtMillis >= :startMillis")
+    suspend fun countSalesSince(startMillis: Long): Int
+
     @Query("DELETE FROM sales WHERE id = :saleId")
     suspend fun deleteSaleById(saleId: String)
 }

@@ -13,10 +13,12 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +56,7 @@ import com.example.data.local.ProSalesDatabase
 import com.example.data.local.StoreSettingsRepository
 import com.example.data.repository.PosRepository
 import com.example.ui.components.StoreSettingsModalSheet
+import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.PosScreen
@@ -61,6 +65,7 @@ import com.example.ui.state.ProSalesViewModel
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_POS = "pos"
+const val ROUTE_CHECKOUT = "checkout"
 const val ROUTE_INVENTORY = "inventory"
 const val ROUTE_SALES = "sales"
 
@@ -86,6 +91,13 @@ private val navTabs = listOf(
         selectedIcon = Icons.Filled.PointOfSale,
         unselectedIcon = Icons.Outlined.PointOfSale,
         testTag = "nav_pos"
+    ),
+    NavTabItem(
+        route = ROUTE_CHECKOUT,
+        label = "تشيك أوت",
+        selectedIcon = Icons.Filled.ShoppingBag,
+        unselectedIcon = Icons.Outlined.ShoppingBag,
+        testTag = "nav_checkout"
     ),
     NavTabItem(
         route = ROUTE_INVENTORY,
@@ -126,6 +138,7 @@ fun ProSalesApp() {
     val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
     val salesState by viewModel.salesState.collectAsStateWithLifecycle()
     val cartItems by viewModel.cartItems.collectAsStateWithLifecycle()
+    val nextOrderNumber by viewModel.nextOrderNumber.collectAsStateWithLifecycle()
     val dashboardMetrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -185,7 +198,13 @@ fun ProSalesApp() {
                                         cartUnits = cartItems.sumOf { it.quantity }.toInt()
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -219,7 +238,13 @@ fun ProSalesApp() {
                                         cartUnits = cartItems.sumOf { it.quantity }.toInt()
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -262,10 +287,33 @@ fun ProSalesApp() {
                                 onDecrementFromCart = viewModel::decrementFromCart,
                                 onRemoveFromCart = viewModel::removeFromCart,
                                 onClearCart = viewModel::clearCart,
-                                onCompleteSale = viewModel::completeSale,
+                                onCompleteSale = { method, discount, note ->
+                                    viewModel.completeSale(method, discount, note)
+                                },
                                 onDismissReceipt = viewModel::dismissReceipt,
                                 onOpenSettings = { showSettingsSheet = true },
                                 onNavigateToInventory = { navigateToTab(ROUTE_INVENTORY) }
+                            )
+                        }
+
+                        composable(ROUTE_CHECKOUT) {
+                            CheckoutScreen(
+                                storeSettings = storeSettings,
+                                nextOrderNumber = nextOrderNumber,
+                                productsState = productsState,
+                                cartItems = cartItems,
+                                isBusy = isBusy,
+                                latestReceipt = latestReceipt,
+                                onAddToCart = viewModel::addToCart,
+                                onDecrementFromCart = viewModel::decrementFromCart,
+                                onRemoveFromCart = viewModel::removeFromCart,
+                                onUpdateItemAddOns = viewModel::updateCartItemAddOns,
+                                onToggleItemAddOnChip = viewModel::toggleCartItemAddOnChip,
+                                onClearCart = viewModel::clearCart,
+                                onCompleteOrder = viewModel::completeSale,
+                                onDismissReceipt = viewModel::dismissReceipt,
+                                onNavigateToInventory = { navigateToTab(ROUTE_INVENTORY) },
+                                onNavigateToPos = { navigateToTab(ROUTE_POS) }
                             )
                         }
 
@@ -321,7 +369,7 @@ private fun TabIconWithBadge(
     val icon = if (selected) tab.selectedIcon else tab.unselectedIcon
     val badgeCount = when (tab.route) {
         ROUTE_INVENTORY -> lowStockCount
-        ROUTE_POS -> cartUnits
+        ROUTE_CHECKOUT -> cartUnits
         else -> 0
     }
     if (badgeCount > 0) {

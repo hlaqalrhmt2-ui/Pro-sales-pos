@@ -8,6 +8,7 @@ import com.example.data.model.CartLineItem
 import com.example.data.model.Category
 import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
+import com.example.data.model.OrderType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.Sale
@@ -112,23 +113,42 @@ class ProSalesViewModel(
         )
 
     private val _cartQuantities = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val _cartAddOns = MutableStateFlow<Map<String, String>>(emptyMap())
 
     val cartItems: StateFlow<List<CartLineItem>> = combine(
         productsState,
-        _cartQuantities
-    ) { prodState, cartMap ->
+        _cartQuantities,
+        _cartAddOns
+    ) { prodState, cartMap, addOnsMap ->
         val products = (prodState as? UiState.Success)?.data.orEmpty().associateBy { it.id }
         cartMap.mapNotNull { (productId, requestedQty) ->
             val product = products[productId] ?: return@mapNotNull null
             if (product.quantity <= 0L || requestedQty <= 0L) return@mapNotNull null
             val safeQty = requestedQty.coerceAtMost(product.quantity)
-            CartLineItem(product = product, quantity = safeQty)
+            CartLineItem(
+                product = product,
+                quantity = safeQty,
+                addOns = addOnsMap[productId].orEmpty()
+            )
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = emptyList()
     )
+
+    val nextOrderNumber: StateFlow<String> = salesState
+        .map { state ->
+            val sales = (state as? UiState.Success)?.data.orEmpty()
+            val startOfToday = startOfDayMillis(Date())
+            val todayCount = sales.count { it.createdAtMillis >= startOfToday }
+            "#${101 + todayCount}"
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = "#101"
+        )
 
     val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
         productsState,
@@ -188,32 +208,57 @@ class ProSalesViewModel(
     }
 
     fun decrementFromCart(productId: String) {
-        _cartQuantities.update { current ->
-            val existingQty = current[productId] ?: return@update current
-            if (existingQty <= 1L) {
-                current - productId
-            } else {
-                current + (productId to (existingQty - 1L))
-            }
+        val currentQty = _cartQuantities.value[productId] ?: return
+        if (currentQty <= 1L) {
+            _cartQuantities.update { it - productId }
+            _cartAddOns.update { it - productId }
+        } else {
+            _cartQuantities.update { it + (productId to (currentQty - 1L)) }
         }
     }
 
     fun removeFromCart(productId: String) {
         _cartQuantities.update { it - productId }
+        _cartAddOns.update { it - productId }
+    }
+
+    fun updateCartItemAddOns(productId: String, addOns: String) {
+        val clipped = addOns.take(160)
+        _cartAddOns.update { current ->
+            if (clipped.isEmpty()) current - productId else current + (productId to clipped)
+        }
+    }
+
+    fun toggleCartItemAddOnChip(productId: String, addOnTag: String) {
+        val existing = _cartAddOns.value[productId].orEmpty()
+        val tokens = existing.split("،")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableList()
+        if (tokens.contains(addOnTag)) {
+            tokens.remove(addOnTag)
+        } else {
+            tokens.add(addOnTag)
+        }
+        updateCartItemAddOns(productId, tokens.joinToString("، "))
     }
 
     fun clearCart() {
         _cartQuantities.value = emptyMap()
+        _cartAddOns.value = emptyMap()
     }
 
     fun completeSale(
         paymentMethod: PaymentMethod,
         discountAmount: Double,
-        note: String?
+        note: String?,
+        orderType: OrderType = OrderType.TAKEAWAY,
+        customerName: String? = null,
+        onReceiptIssued: ((CheckoutReceipt) -> Unit)? = null
     ) {
         val currentItems = cartItems.value
         if (currentItems.isEmpty()) {
-            _snackbarMessage.value = "أضف منتجات إلى السلة أولاً"
+            _snackbarMessage.value = "أضف منتجات إلى الطلب أولاً"
             return
         }
         val settings = storeSettings.value
@@ -225,18 +270,22 @@ class ProSalesViewModel(
                 discountAmount = discountAmount,
                 taxRatePercent = settings.taxRatePercent,
                 currency = settings.currency,
-                note = note
+                note = note,
+                orderType = orderType,
+                customerName = customerName
             )
             _isBusy.value = false
             result.onSuccess { receipt ->
                 _cartQuantities.value = emptyMap()
+                _cartAddOns.value = emptyMap()
                 _latestReceipt.value = receipt
+                onReceiptIssued?.invoke(receipt)
                 if (receipt.lowStockAlerts.isNotEmpty()) {
                     val names = receipt.lowStockAlerts.joinToString("، ") { it.name }
                     _snackbarMessage.value = "تنبيه مخزون منخفض: $names"
                 }
             }.onFailure { error ->
-                _snackbarMessage.value = error.localizedMessage ?: "تعذر إتمام عملية البيع"
+                _snackbarMessage.value = error.localizedMessage ?: "تعذر إتمام الطلب"
             }
         }
     }
@@ -356,6 +405,7 @@ class ProSalesViewModel(
             _isBusy.value = false
             result.onSuccess {
                 _cartQuantities.update { it - product.id }
+                _cartAddOns.update { it - product.id }
                 _snackbarMessage.value = "تم حذف \"${product.name}\""
             }.onFailure { err ->
                 _snackbarMessage.value = err.localizedMessage ?: "تعذر حذف المنتج"

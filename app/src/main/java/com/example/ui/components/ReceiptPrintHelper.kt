@@ -30,6 +30,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
+import com.example.data.model.OrderType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.Sale
@@ -42,12 +43,16 @@ data class PrintableReceiptItem(
     val name: String,
     val unitPrice: Double,
     val quantity: Long,
-    val lineTotal: Double
+    val lineTotal: Double,
+    val addOns: String? = null
 )
 
 data class PrintableReceipt(
     val storeName: String,
     val invoiceNumber: String,
+    val orderNumber: String,
+    val orderType: OrderType = OrderType.TAKEAWAY,
+    val customerName: String? = null,
     val timestampMillis: Long,
     val paymentMethod: PaymentMethod,
     val currency: CurrencyConfig,
@@ -64,6 +69,9 @@ data class PrintableReceipt(
 fun CheckoutReceipt.toPrintable(storeName: String): PrintableReceipt = PrintableReceipt(
     storeName = storeName,
     invoiceNumber = invoiceNumber,
+    orderNumber = orderNumber,
+    orderType = orderType,
+    customerName = customerName,
     timestampMillis = System.currentTimeMillis(),
     paymentMethod = paymentMethod,
     currency = currency,
@@ -72,7 +80,8 @@ fun CheckoutReceipt.toPrintable(storeName: String): PrintableReceipt = Printable
             name = line.product.name,
             unitPrice = line.product.price,
             quantity = line.quantity,
-            lineTotal = line.lineTotal
+            lineTotal = line.lineTotal,
+            addOns = line.addOns.trim().takeIf { it.isNotEmpty() }
         )
     },
     subtotalAmount = subtotalAmount,
@@ -87,6 +96,9 @@ fun CheckoutReceipt.toPrintable(storeName: String): PrintableReceipt = Printable
 fun Sale.toPrintable(storeName: String, saleItems: List<SaleItem>): PrintableReceipt = PrintableReceipt(
     storeName = storeName,
     invoiceNumber = invoiceNumber,
+    orderNumber = displayOrderNumber(),
+    orderType = resolvedOrderType(),
+    customerName = customerName,
     timestampMillis = createdAtMillis,
     paymentMethod = resolvedPaymentMethod(),
     currency = resolvedCurrency(),
@@ -95,7 +107,8 @@ fun Sale.toPrintable(storeName: String, saleItems: List<SaleItem>): PrintableRec
             name = item.productName,
             unitPrice = item.unitPrice,
             quantity = item.quantity,
-            lineTotal = item.lineTotal
+            lineTotal = item.lineTotal,
+            addOns = item.addOns
         )
     },
     subtotalAmount = subtotalAmount,
@@ -107,13 +120,20 @@ fun Sale.toPrintable(storeName: String, saleItems: List<SaleItem>): PrintableRec
 )
 
 fun buildPrintableReceiptShareText(receipt: PrintableReceipt): String = buildString {
-    appendLine("فاتورة مبيعات - ${receipt.storeName}")
+    appendLine("${receipt.storeName} • إيصال طلب")
+    appendLine("رقم الطلب: ${receipt.orderNumber} (${receipt.orderType.arabicLabel})")
+    if (!receipt.customerName.isNullOrBlank()) {
+        appendLine("العميل / الطاولة: ${receipt.customerName}")
+    }
     appendLine("رقم الفاتورة: ${receipt.invoiceNumber}")
     appendLine("التاريخ: ${formatTimestampArabic(receipt.timestampMillis)}")
     appendLine("طريقة الدفع: ${receipt.paymentMethod.arabicLabel}")
     appendLine("----------------------------")
     receipt.items.forEach { item ->
         appendLine("${item.name} × ${item.quantity} = ${formatCurrency(item.lineTotal, receipt.currency)}")
+        if (!item.addOns.isNullOrBlank()) {
+            appendLine("   + إضافات: ${item.addOns}")
+        }
     }
     appendLine("----------------------------")
     if (receipt.discountAmount > 0.0 || receipt.taxAmount > 0.0) {
@@ -127,9 +147,9 @@ fun buildPrintableReceiptShareText(receipt: PrintableReceipt): String = buildStr
     }
     appendLine("الإجمالي المستحق: ${formatCurrency(receipt.totalAmount, receipt.currency)}")
     if (!receipt.note.isNullOrBlank()) {
-        appendLine("ملاحظة: ${receipt.note}")
+        appendLine("إضافات وملاحظات الطلب: ${receipt.note}")
     }
-    appendLine("شكراً لتعاملكم معنا!")
+    appendLine("شكراً لزيارتكم!")
 }
 
 fun printReceiptOnDevice(context: Context, receipt: PrintableReceipt) {
@@ -180,7 +200,9 @@ fun shareReceiptPdf(context: Context, receipt: PrintableReceipt) {
         val pdfFile = File(receiptsDir, "Invoice_$safeName.pdf")
 
         val pageWidth = 420
-        val estimatedHeight = (460 + receipt.items.size * 44).coerceAtLeast(560)
+        val addOnCount = receipt.items.count { !it.addOns.isNullOrBlank() }
+        val extraNoteSpace = if (!receipt.note.isNullOrBlank()) 46 else 0
+        val estimatedHeight = (540 + receipt.items.size * 42 + addOnCount * 24 + extraNoteSpace).coerceAtLeast(620)
         val document = PdfDocument()
         try {
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
@@ -416,8 +438,48 @@ private fun drawReceiptCanvas(
 
     y += drawRtlLayout(canvas, receipt.storeName, titlePaint, contentWidth, padX, y, Layout.Alignment.ALIGN_CENTER)
     y += 2f
-    y += drawRtlLayout(canvas, "فاتورة مبيعات معتمدة", subPaint, contentWidth, padX, y, Layout.Alignment.ALIGN_CENTER)
+    y += drawRtlLayout(canvas, "إيصال طلب ومبيعات", subPaint, contentWidth, padX, y, Layout.Alignment.ALIGN_CENTER)
     y += 10f
+
+    // Restaurant-style prominent Order Ticket Banner
+    val orderBannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#0F172A")
+    }
+    val orderNumberWhitePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 20f
+        typeface = boldTypeface
+    }
+    val orderTypeWhitePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#E2E8F0")
+        textSize = 12f
+        typeface = boldTypeface
+    }
+    val bannerHeight = if (!receipt.customerName.isNullOrBlank()) 58f else 42f
+    val bannerRect = RectF(padX, y, pageWidth - padX, y + bannerHeight)
+    canvas.drawRoundRect(bannerRect, 10f, 10f, orderBannerPaint)
+    drawRtlPair(
+        canvas = canvas,
+        rightLabel = "طلب ${receipt.orderNumber}",
+        leftValue = receipt.orderType.arabicLabel,
+        rightPaint = orderNumberWhitePaint,
+        leftPaint = orderTypeWhitePaint,
+        leftX = padX + 14f,
+        rightX = pageWidth - padX - 14f,
+        topY = y + 9f
+    )
+    if (!receipt.customerName.isNullOrBlank()) {
+        drawRtlLayout(
+            canvas = canvas,
+            text = "العميل / الطاولة: ${receipt.customerName}",
+            paint = orderTypeWhitePaint,
+            width = contentWidth - 28,
+            leftX = padX + 14f,
+            topY = y + 36f,
+            alignment = Layout.Alignment.ALIGN_NORMAL
+        )
+    }
+    y += bannerHeight + 8f
 
     // Meta card
     val metaBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -452,11 +514,29 @@ private fun drawReceiptCanvas(
     canvas.drawLine(padX, y, pageWidth - padX, y, linePaint)
     y += 8f
 
-    // Items
+    val addOnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#0F766E")
+        textSize = 10.5f
+        typeface = boldTypeface
+    }
+
+    // Items + Per-item Customer Add-ons
     receipt.items.forEach { item ->
         val label = "${item.name} (${item.quantity} × ${formatCurrency(item.unitPrice, receipt.currency)})"
         val value = formatCurrency(item.lineTotal, receipt.currency)
         y += drawRtlPair(canvas, label, value, bodyBoldPaint, bodyBoldPaint, padX, pageWidth - padX, y)
+        if (!item.addOns.isNullOrBlank()) {
+            y += 3f
+            y += drawRtlLayout(
+                canvas = canvas,
+                text = "+ إضافات: ${item.addOns}",
+                paint = addOnPaint,
+                width = (contentWidth - 12).coerceAtLeast(140),
+                leftX = padX + 6f,
+                topY = y,
+                alignment = Layout.Alignment.ALIGN_NORMAL
+            )
+        }
         y += 8f
     }
 
@@ -496,11 +576,11 @@ private fun drawReceiptCanvas(
     y += 54f
 
     if (!receipt.note.isNullOrBlank()) {
-        y += drawRtlLayout(canvas, "ملاحظة: ${receipt.note}", subPaint, contentWidth, padX, y, Layout.Alignment.ALIGN_NORMAL)
+        y += drawRtlLayout(canvas, "إضافات وملاحظات الطلب: ${receipt.note}", bodyBoldPaint, contentWidth, padX, y, Layout.Alignment.ALIGN_NORMAL)
         y += 10f
     }
 
-    val footerY = y.coerceAtMost((pageHeight - 36).toFloat())
+    val footerY = y.coerceAtMost((pageHeight - 34).toFloat())
     drawRtlLayout(canvas, "شكراً لتعاملكم معنا • ${receipt.storeName}", subPaint, contentWidth, padX, footerY, Layout.Alignment.ALIGN_CENTER)
 }
 

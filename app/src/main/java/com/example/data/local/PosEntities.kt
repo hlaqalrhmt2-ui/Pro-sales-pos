@@ -64,6 +64,9 @@ data class ProductEntity(
 data class SaleEntity(
     @PrimaryKey val id: String,
     val invoiceNumber: String,
+    val orderNumber: String = "",
+    val orderType: String = "TAKEAWAY",
+    val customerName: String? = null,
     val subtotalAmount: Double,
     val discountAmount: Double,
     val taxAmount: Double,
@@ -79,6 +82,9 @@ data class SaleEntity(
     fun toDomain(): Sale = Sale(
         id = id,
         invoiceNumber = invoiceNumber,
+        orderNumber = orderNumber,
+        orderType = orderType,
+        customerName = customerName,
         subtotalAmount = subtotalAmount,
         discountAmount = discountAmount,
         taxAmount = taxAmount,
@@ -114,6 +120,7 @@ data class SaleItemEntity(
     val costPrice: Double,
     val quantity: Long,
     val lineTotal: Double,
+    val addOns: String? = null,
     val createdAtMillis: Long
 ) {
     fun toDomain(): SaleItem = SaleItem(
@@ -125,6 +132,7 @@ data class SaleItemEntity(
         costPrice = costPrice,
         quantity = quantity,
         lineTotal = lineTotal,
+        addOns = addOns,
         createdAtMillis = createdAtMillis
     )
 }

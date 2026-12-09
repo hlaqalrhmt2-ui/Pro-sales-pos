@@ -104,6 +104,35 @@ class StoreSettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun applySyncedSettings(
+        storeName: String,
+        storeSubtitleOrAddress: String,
+        currency: CurrencyConfig,
+        taxRatePercent: Double,
+        receiptTemplate: ReceiptTemplate,
+        showLogo: Boolean,
+        showOrderNumber: Boolean,
+        showBarcode: Boolean,
+        footerText: String,
+        existingLogoPath: String?
+    ) {
+        context.proSalesSettingsStore.edit { prefs ->
+            prefs[KEY_STORE_NAME] = storeName.trim().take(50).ifEmpty { "مطعم ومتجر الخير" }
+            prefs[KEY_STORE_SUBTITLE] = storeSubtitleOrAddress.trim().take(90)
+            prefs[KEY_CURRENCY_CODE] = currency.code
+            prefs[KEY_TAX_RATE] = taxRatePercent.coerceIn(0.0, 50.0)
+            prefs[KEY_RECEIPT_TEMPLATE] = receiptTemplate.name
+            prefs[KEY_SHOW_LOGO] = showLogo
+            prefs[KEY_SHOW_ORDER_NUMBER] = showOrderNumber
+            prefs[KEY_SHOW_BARCODE] = showBarcode
+            prefs[KEY_RECEIPT_FOOTER] = footerText.trim().take(120)
+                .ifEmpty { "شكراً لزيارتكم • نتشرف بخدمتكم" }
+            if (!existingLogoPath.isNullOrBlank()) {
+                prefs[KEY_STORE_LOGO_PATH] = existingLogoPath
+            }
+        }
+    }
+
     private companion object {
         val KEY_STORE_NAME = stringPreferencesKey("store_name")
         val KEY_STORE_SUBTITLE = stringPreferencesKey("store_subtitle")

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -72,10 +73,12 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.ReceiptTemplate
 import com.example.data.model.StoreSettings
+import com.example.ui.components.GeminiTriggerChip
 import com.example.ui.components.PrinterStatusPreCheckBar
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
+import com.example.ui.components.QrBarcodeScannerDialog
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.printReceiptOnDevice
 import com.example.ui.components.toPrintable
@@ -117,6 +120,8 @@ fun CheckoutScreen(
     onDismissReceipt: () -> Unit,
     onSelectTemplate: (ReceiptTemplate) -> Unit,
     onOpenDesignStudio: () -> Unit,
+    onOpenGemini: () -> Unit,
+    onQrScanned: (String) -> Unit,
     onNavigateToInventory: () -> Unit,
     onNavigateToPos: () -> Unit,
     modifier: Modifier = Modifier
@@ -127,6 +132,7 @@ fun CheckoutScreen(
     val taxRate = storeSettings.taxRatePercent
 
     var productSearch by remember { mutableStateOf("") }
+    var showQrScanner by remember { mutableStateOf(false) }
     var orderType by remember { mutableStateOf(OrderType.TAKEAWAY) }
     var customerName by remember { mutableStateOf("") }
     var orderGeneralExtras by remember { mutableStateOf("") }
@@ -215,7 +221,12 @@ fun CheckoutScreen(
                                     color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            GeminiTriggerChip(
+                                onClick = onOpenGemini,
+                                compact = true
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(14.dp)
@@ -345,9 +356,21 @@ fun CheckoutScreen(
                                 Icon(imageVector = Icons.Rounded.Search, contentDescription = "بحث")
                             },
                             trailingIcon = {
-                                if (productSearch.isNotEmpty()) {
-                                    IconButton(onClick = { productSearch = "" }) {
-                                        Icon(imageVector = Icons.Rounded.Close, contentDescription = "مسح")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (productSearch.isNotEmpty()) {
+                                        IconButton(onClick = { productSearch = "" }) {
+                                            Icon(imageVector = Icons.Rounded.Close, contentDescription = "مسح")
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { showQrScanner = true },
+                                        modifier = Modifier.testTag("checkout_qr_scan_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCodeScanner,
+                                            contentDescription = "تصوير QR المنتج لإضافته للطلب",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             },
@@ -644,6 +667,18 @@ fun CheckoutScreen(
             onSelectTemplate = onSelectTemplate,
             onOpenDesignStudio = onOpenDesignStudio,
             onDismiss = onDismissReceipt
+        )
+    }
+
+    if (showQrScanner) {
+        QrBarcodeScannerDialog(
+            title = "مسح رمز QR للطلب",
+            subtitle = "صوّر رمز المنتج ليُضاف تلقائياً إلى تفاصيل الطلب",
+            onCodeScanned = { code ->
+                showQrScanner = false
+                onQrScanned(code)
+            },
+            onDismiss = { showQrScanner = false }
         )
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
@@ -73,10 +74,12 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
 import com.example.data.model.ReceiptTemplate
 import com.example.data.model.StoreSettings
+import com.example.ui.components.GeminiTriggerChip
 import com.example.ui.components.PrinterStatusPreCheckBar
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
+import com.example.ui.components.QrBarcodeScannerDialog
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.toPrintable
@@ -101,12 +104,15 @@ fun PosScreen(
     onSelectTemplate: (ReceiptTemplate) -> Unit,
     onOpenDesignStudio: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenGemini: () -> Unit,
+    onQrScanned: (String) -> Unit,
     onNavigateToInventory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var showCartSheet by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var discountStr by remember { mutableStateOf("") }
     var invoiceNote by remember { mutableStateOf("") }
@@ -152,28 +158,37 @@ fun PosScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
-                            Surface(
-                                onClick = onOpenSettings,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(50)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                GeminiTriggerChip(
+                                    onClick = onOpenGemini,
+                                    compact = true
+                                )
+                                Surface(
+                                    onClick = onOpenSettings,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(50)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CurrencyExchange,
-                                        contentDescription = "العملة الحالية",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "${currency.arabicName} (${currency.symbol})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CurrencyExchange,
+                                            contentDescription = "العملة الحالية",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "${currency.arabicName} (${currency.symbol})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -189,11 +204,23 @@ fun PosScreen(
                                 )
                             },
                             trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "مسح البحث"
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { showQrScanner = true },
+                                        modifier = Modifier.testTag("pos_qr_scan_button")
+                                    ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "مسح البحث"
+                                            imageVector = Icons.Rounded.QrCodeScanner,
+                                            contentDescription = "تصوير QR المنتج لتفعيله",
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -459,6 +486,18 @@ fun PosScreen(
             onSelectTemplate = onSelectTemplate,
             onOpenDesignStudio = onOpenDesignStudio,
             onDismiss = onDismissReceipt
+        )
+    }
+
+    if (showQrScanner) {
+        QrBarcodeScannerDialog(
+            title = "مسح رمز QR لتفعيل المنتج",
+            subtitle = "سيتم البحث عن المنتج وإضافته تلقائياً إلى السلة",
+            onCodeScanned = { code ->
+                showQrScanner = false
+                onQrScanned(code)
+            },
+            onDismiss = { showQrScanner = false }
         )
     }
 }

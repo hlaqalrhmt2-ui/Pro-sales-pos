@@ -61,6 +61,7 @@ import com.example.data.model.ReceiptTemplate
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
+import com.example.ui.components.GeminiTriggerChip
 import com.example.ui.components.PrintableReceipt
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
@@ -86,6 +87,7 @@ fun SalesHistoryScreen(
     onDeleteSale: (Sale, Boolean) -> Unit,
     onSelectTemplate: (ReceiptTemplate) -> Unit,
     onOpenDesignStudio: () -> Unit,
+    onOpenGemini: () -> Unit,
     onNavigateToPos: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -135,6 +137,11 @@ fun SalesHistoryScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
+                )
+                GeminiTriggerChip(
+                    onClick = onOpenGemini,
+                    compact = true,
+                    modifier = Modifier.padding(end = if (filteredSales.isNotEmpty()) 8.dp else 0.dp)
                 )
                 if (filteredSales.isNotEmpty()) {
                     val periodTitle = if (todayOnly) "تقرير مبيعات اليوم" else "تقرير المبيعات الشامل"

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -76,8 +77,10 @@ import com.example.data.local.ImageStorageHelper
 import com.example.data.model.Category
 import com.example.data.model.CurrencyConfig
 import com.example.data.model.Product
+import com.example.ui.components.GeminiTriggerChip
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
+import com.example.ui.components.QrBarcodeScannerDialog
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.formatCurrency
 import com.example.ui.state.UiState
@@ -98,6 +101,7 @@ fun InventoryScreen(
     onAddCategory: (String, String, (String) -> Unit) -> Unit,
     onAddSuggestedCategories: () -> Unit,
     onDeleteCategory: (Category) -> Unit,
+    onOpenGemini: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -106,6 +110,7 @@ fun InventoryScreen(
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showProductEditor by remember { mutableStateOf(false) }
     var showCategorySheet by remember { mutableStateOf(false) }
+    var showSearchQrScanner by remember { mutableStateOf(false) }
     var restockTarget by remember { mutableStateOf<Product?>(null) }
     var deleteTarget by remember { mutableStateOf<Product?>(null) }
 
@@ -165,17 +170,26 @@ fun InventoryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(
-                        onClick = { showCategorySheet = true },
-                        modifier = Modifier.testTag("manage_categories_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Category,
-                            contentDescription = "إدارة التصنيفات",
-                            modifier = Modifier.size(18.dp)
+                        GeminiTriggerChip(
+                            onClick = onOpenGemini,
+                            compact = true
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("التصنيفات")
+                        FilledTonalButton(
+                            onClick = { showCategorySheet = true },
+                            modifier = Modifier.testTag("manage_categories_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Category,
+                                contentDescription = "إدارة التصنيفات",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("التصنيفات")
+                        }
                     }
                 }
 
@@ -188,9 +202,21 @@ fun InventoryScreen(
                         Icon(imageVector = Icons.Rounded.Search, contentDescription = "بحث")
                     },
                     trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(imageVector = Icons.Rounded.Close, contentDescription = "مسح")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(imageVector = Icons.Rounded.Close, contentDescription = "مسح")
+                                }
+                            }
+                            IconButton(
+                                onClick = { showSearchQrScanner = true },
+                                modifier = Modifier.testTag("inventory_search_qr_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCodeScanner,
+                                    contentDescription = "مسح QR للبحث عن منتج",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     },
@@ -412,6 +438,18 @@ fun InventoryScreen(
             }
         )
     }
+
+    if (showSearchQrScanner) {
+        QrBarcodeScannerDialog(
+            title = "مسح QR للبحث في المخزون",
+            subtitle = "صوّر رمز المنتج للعثور عليه أو تعديله",
+            onCodeScanned = { code ->
+                showSearchQrScanner = false
+                searchQuery = code
+            },
+            onDismiss = { showSearchQrScanner = false }
+        )
+    }
 }
 
 @Composable
@@ -600,6 +638,7 @@ private fun ProductEditorSheetContent(
     var categoryExpanded by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
     var showNewCatRow by remember { mutableStateOf(false) }
+    var showSkuQrScanner by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -878,10 +917,24 @@ private fun ProductEditorSheetContent(
             )
             OutlinedTextField(
                 value = sku,
-                onValueChange = { if (it.length <= 40) sku = it },
-                label = { Text("رمز SKU (اختياري)") },
+                onValueChange = { if (it.length <= 60) sku = it },
+                label = { Text("رمز SKU / QR") },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { showSkuQrScanner = true },
+                        modifier = Modifier.testTag("inventory_scan_sku_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = "تصوير رمز QR للمنتج",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 singleLine = true,
-                modifier = Modifier.weight(1.1f)
+                modifier = Modifier
+                    .weight(1.25f)
+                    .testTag("product_sku_input")
             )
         }
 
@@ -930,6 +983,18 @@ private fun ProductEditorSheetContent(
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showSkuQrScanner) {
+        QrBarcodeScannerDialog(
+            title = "ربط رمز QR / باركود بالمنتج",
+            subtitle = "سيُحفظ الرمز ليتم تفعيل المنتج تلقائياً عند تصويره",
+            onCodeScanned = { code ->
+                sku = code.take(60)
+                showSkuQrScanner = false
+            },
+            onDismiss = { showSkuQrScanner = false }
+        )
     }
 }
 

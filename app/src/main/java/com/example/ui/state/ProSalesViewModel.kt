@@ -3,6 +3,9 @@ package com.example.ui.state
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiAppAction
+import com.example.ai.GeminiAssistantService
+import com.example.ai.GeminiChatTurn
 import com.example.data.local.ImageStorageHelper
 import com.example.data.local.StoreSettingsRepository
 import com.example.data.model.AppThemeMode
@@ -17,24 +20,35 @@ import com.example.data.model.ReceiptTemplate
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
+import com.example.data.remote.CloudSyncRepository
 import com.example.data.repository.AppUpdateCheckState
 import com.example.data.repository.AppUpdateHelper
 import com.example.data.repository.PosRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -66,9 +80,40 @@ data class DashboardMetrics(
     val last7DaysSales: List<DailySalesBar> = emptyList()
 )
 
+sealed interface GeminiRequestState {
+    data object Idle : GeminiRequestState
+    data object Loading : GeminiRequestState
+    data class Streaming(val statusLabel: String) : GeminiRequestState
+    data class Error(val message: String) : GeminiRequestState
+}
+
+data class GeminiChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val isFromUser: Boolean,
+    val text: String,
+    val executedActions: List<String> = emptyList(),
+    val followUps: List<String> = emptyList()
+)
+
+sealed interface GeminiUiCommand {
+    data class NavigateTo(val route: String) : GeminiUiCommand
+    data object OpenSettings : GeminiUiCommand
+    data object OpenReceiptDesign : GeminiUiCommand
+}
+
+sealed interface CloudSyncStatus {
+    data object Idle : CloudSyncStatus
+    data object Syncing : CloudSyncStatus
+    data object Synced : CloudSyncStatus
+    data class OfflineOrError(val message: String) : CloudSyncStatus
+}
+
 class ProSalesViewModel(
     private val repository: PosRepository,
-    private val settingsRepository: StoreSettingsRepository
+    private val settingsRepository: StoreSettingsRepository,
+    private val currentUserId: String? = null,
+    private val cloudSync: CloudSyncRepository? = null,
+    private val geminiAssistantService: GeminiAssistantService = GeminiAssistantService()
 ) : ViewModel() {
 
     val storeSettings: StateFlow<StoreSettings> = settingsRepository.settingsFlow
@@ -183,9 +228,132 @@ class ProSalesViewModel(
     private val _appUpdateState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
     val appUpdateState: StateFlow<AppUpdateCheckState> = _appUpdateState.asStateFlow()
 
+    private val _geminiMessages = MutableStateFlow<List<GeminiChatMessage>>(emptyList())
+    val geminiMessages: StateFlow<List<GeminiChatMessage>> = _geminiMessages.asStateFlow()
+
+    private val _geminiRequestState = MutableStateFlow<GeminiRequestState>(GeminiRequestState.Idle)
+    val geminiRequestState: StateFlow<GeminiRequestState> = _geminiRequestState.asStateFlow()
+
+    private val _geminiUiCommands = MutableSharedFlow<GeminiUiCommand>(extraBufferCapacity = 8)
+    val geminiUiCommands: SharedFlow<GeminiUiCommand> = _geminiUiCommands.asSharedFlow()
+
+    private val geminiChatHistory = mutableListOf<GeminiChatTurn>()
+
+    private val _cloudSyncStatus = MutableStateFlow<CloudSyncStatus>(CloudSyncStatus.Idle)
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
+
+    private var syncJob: Job? = null
+
+    init {
+        if (!currentUserId.isNullOrBlank() && cloudSync != null) {
+            startCloudSync()
+        }
+    }
+
+    fun startCloudSync() {
+        val uid = currentUserId ?: return
+        val sync = cloudSync ?: return
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            _cloudSyncStatus.value = CloudSyncStatus.Syncing
+            val mergeResult = repository.performInitialCloudMerge(uid, settingsRepository)
+            mergeResult.onSuccess {
+                _cloudSyncStatus.value = CloudSyncStatus.Synced
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _cloudSyncStatus.value = CloudSyncStatus.OfflineOrError(
+                    "يعمل أوفلاين • ستتم المزامنة تلقائياً عند توفر الإنترنت"
+                )
+            }
+
+            coroutineScope {
+                launch {
+                    sync.observeCategories(uid)
+                        .catch { error -> handleSyncFlowError(error) }
+                        .collect { remote ->
+                            repository.applyRemoteCategories(remote)
+                            _cloudSyncStatus.value = CloudSyncStatus.Synced
+                        }
+                }
+                launch {
+                    sync.observeProducts(uid)
+                        .catch { error -> handleSyncFlowError(error) }
+                        .collect { remote ->
+                            repository.applyRemoteProducts(remote)
+                            _cloudSyncStatus.value = CloudSyncStatus.Synced
+                        }
+                }
+                launch {
+                    sync.observeSales(uid)
+                        .catch { error -> handleSyncFlowError(error) }
+                        .collect { remote ->
+                            repository.applyRemoteSales(remote)
+                            _cloudSyncStatus.value = CloudSyncStatus.Synced
+                        }
+                }
+                launch {
+                    sync.observeSaleItems(uid)
+                        .catch { error -> handleSyncFlowError(error) }
+                        .collect { remote ->
+                            repository.applyRemoteSaleItems(remote)
+                        }
+                }
+                launch {
+                    sync.observeStoreSettings(uid)
+                        .catch { error -> handleSyncFlowError(error) }
+                        .collect { remoteSettings ->
+                            if (remoteSettings != null) {
+                                repository.applyRemoteStoreSettings(remoteSettings, settingsRepository)
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    fun syncNow() {
+        val uid = currentUserId ?: return
+        viewModelScope.launch {
+            _cloudSyncStatus.value = CloudSyncStatus.Syncing
+            val res = repository.performInitialCloudMerge(uid, settingsRepository)
+            res.onSuccess {
+                _cloudSyncStatus.value = CloudSyncStatus.Synced
+                _snackbarMessage.value = "تمت مزامنة الحساب والبيانات بنجاح"
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _cloudSyncStatus.value = CloudSyncStatus.OfflineOrError(
+                    "يعمل أوفلاين • تعذر الوصول للسحابة حالياً"
+                )
+                _snackbarMessage.value = "التطبيق يعمل أوفلاين الآن وستُحفظ المزامنة فور توفر الإنترنت"
+            }
+        }
+    }
+
+    fun stopCloudSync() {
+        syncJob?.cancel()
+        syncJob = null
+    }
+
+    override fun onCleared() {
+        stopCloudSync()
+        super.onCleared()
+    }
+
+    private fun handleSyncFlowError(error: Throwable) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        Log.w(TAG, "Cloud sync stream interrupted: ${error.localizedMessage}", error)
+        _cloudSyncStatus.value = CloudSyncStatus.OfflineOrError(
+            "يعمل بالوضع المحلي أوفلاين • ستعود المزامنة تلقائياً"
+        )
+    }
+
     fun updateCurrency(currency: CurrencyConfig) {
         viewModelScope.launch {
             settingsRepository.updateCurrency(currency)
+            repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
             _snackbarMessage.value = "تم تغيير العملة إلى ${currency.arabicName} (${currency.symbol})"
         }
     }
@@ -195,6 +363,7 @@ class ProSalesViewModel(
             settingsRepository.updateStoreName(storeName)
             settingsRepository.updateCurrency(currency)
             settingsRepository.updateTaxRate(taxRatePercent)
+            repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
             _snackbarMessage.value = "تم حفظ إعدادات المتجر والعملة"
         }
     }
@@ -218,6 +387,7 @@ class ProSalesViewModel(
     fun updateReceiptTemplate(template: ReceiptTemplate) {
         viewModelScope.launch {
             settingsRepository.updateReceiptTemplate(template)
+            repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
             _snackbarMessage.value = "تم تطبيق قالب الفاتورة: ${template.arabicName}"
         }
     }
@@ -247,6 +417,7 @@ class ProSalesViewModel(
                 showBarcode = showBarcode,
                 footerText = footerText
             )
+            repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
             _snackbarMessage.value = "تم حفظ تصميم الفاتورة والشعار بنجاح"
         }
     }
@@ -544,6 +715,330 @@ class ProSalesViewModel(
 
     fun clearSnackbar() {
         _snackbarMessage.value = null
+    }
+
+    fun dismissGeminiError() {
+        if (_geminiRequestState.value is GeminiRequestState.Error) {
+            _geminiRequestState.value = GeminiRequestState.Idle
+        }
+    }
+
+    fun clearGeminiChat() {
+        geminiChatHistory.clear()
+        _geminiMessages.value = emptyList()
+        _geminiRequestState.value = GeminiRequestState.Idle
+    }
+
+    fun askGemini(userMessage: String, currentRoute: String) {
+        val cleanInput = userMessage.trim()
+        if (cleanInput.isEmpty()) return
+        val currentState = _geminiRequestState.value
+        if (currentState is GeminiRequestState.Loading || currentState is GeminiRequestState.Streaming) {
+            return
+        }
+
+        _geminiMessages.update {
+            it + GeminiChatMessage(isFromUser = true, text = cleanInput)
+        }
+        _geminiRequestState.value = GeminiRequestState.Loading
+
+        viewModelScope.launch {
+            try {
+                val snapshot = GeminiAssistantService.buildAppContextSnapshot(
+                    currentRoute = currentRoute,
+                    settings = storeSettings.value,
+                    metrics = dashboardMetrics.value,
+                    products = (productsState.value as? UiState.Success)?.data.orEmpty(),
+                    categories = (categoriesState.value as? UiState.Success)?.data.orEmpty(),
+                    cartItems = cartItems.value,
+                    recentSales = (salesState.value as? UiState.Success)?.data.orEmpty()
+                )
+
+                val parsed = geminiAssistantService.askAssistant(
+                    userMessage = cleanInput,
+                    history = geminiChatHistory.toList(),
+                    appContextSnapshot = snapshot,
+                    onFirstOutputToken = {
+                        _geminiRequestState.value = GeminiRequestState.Streaming(
+                            "جاري تجهيز الرد وتنفيذ الأوامر..."
+                        )
+                    }
+                )
+
+                val actionBadges = mutableListOf<String>()
+                for (action in parsed.actions) {
+                    val label = executeGeminiAction(action)
+                    if (label != null) {
+                        actionBadges.add(label)
+                    }
+                }
+
+                geminiChatHistory.add(
+                    GeminiChatTurn(
+                        userText = cleanInput,
+                        modelRawResponse = parsed.rawJson
+                    )
+                )
+                if (geminiChatHistory.size > 10) {
+                    geminiChatHistory.removeAt(0)
+                }
+
+                _geminiMessages.update {
+                    it + GeminiChatMessage(
+                        isFromUser = false,
+                        text = parsed.replyArabic,
+                        executedActions = actionBadges,
+                        followUps = parsed.followUpPrompts
+                    )
+                }
+                _geminiRequestState.value = GeminiRequestState.Idle
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini request timed out", e)
+                _geminiRequestState.value = GeminiRequestState.Error(
+                    "انتهت مهلة الاتصال بمساعد جيميناي. يرجى المحاولة مرة أخرى."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini request failed", e)
+                _geminiRequestState.value = GeminiRequestState.Error(
+                    e.localizedMessage ?: "تعذر الاتصال بمساعد جيميناي حالياً."
+                )
+            }
+        }
+    }
+
+    private suspend fun executeGeminiAction(action: GeminiAppAction): String? {
+        return when (action) {
+            is GeminiAppAction.Navigate -> {
+                _geminiUiCommands.emit(GeminiUiCommand.NavigateTo(action.targetRoute))
+                "انتقال إلى: ${routeArabicLabel(action.targetRoute)}"
+            }
+
+            is GeminiAppAction.AddToCart -> {
+                val products = (productsState.value as? UiState.Success)?.data.orEmpty()
+                val match = findBestProductMatch(action.productQuery, products)
+                if (match == null) {
+                    "لم يتم العثور على المنتج: ${action.productQuery}"
+                } else if (match.quantity <= 0L) {
+                    "المنتج نفد من المخزون: ${match.name}"
+                } else {
+                    val existing = _cartQuantities.value[match.id] ?: 0L
+                    val targetTotal = (existing + action.quantity).coerceAtMost(match.quantity)
+                    val added = (targetTotal - existing).coerceAtLeast(0L)
+                    if (added > 0L) {
+                        _cartQuantities.update { it + (match.id to targetTotal) }
+                    }
+                    if (!action.addOns.isNullOrBlank()) {
+                        updateCartItemAddOns(match.id, action.addOns)
+                    }
+                    val addOnSuffix = if (!action.addOns.isNullOrBlank()) " (${action.addOns})" else ""
+                    if (added > 0L) {
+                        "أُضيف $added × ${match.name}$addOnSuffix"
+                    } else {
+                        "تحديث إضافات ${match.name}$addOnSuffix"
+                    }
+                }
+            }
+
+            is GeminiAppAction.RemoveFromCart -> {
+                val currentCart = cartItems.value
+                val match = findBestProductMatch(action.productQuery, currentCart.map { it.product })
+                if (match != null) {
+                    removeFromCart(match.id)
+                    "أُزيل من السلة: ${match.name}"
+                } else {
+                    null
+                }
+            }
+
+            is GeminiAppAction.SetCartItemAddOns -> {
+                val currentCart = cartItems.value
+                val match = findBestProductMatch(action.productQuery, currentCart.map { it.product })
+                if (match != null) {
+                    updateCartItemAddOns(match.id, action.addOns)
+                    "إضافات ${match.name}: ${action.addOns}"
+                } else {
+                    null
+                }
+            }
+
+            GeminiAppAction.ClearCart -> {
+                clearCart()
+                "تم تفريغ السلة"
+            }
+
+            is GeminiAppAction.AddProduct -> {
+                val categories = (categoriesState.value as? UiState.Success)?.data.orEmpty()
+                val existingCat = categories.firstOrNull {
+                    it.name.equals(action.categoryName, ignoreCase = true)
+                }
+                val resolvedCategoryId: String
+                val resolvedCategoryName: String
+                if (existingCat != null) {
+                    resolvedCategoryId = existingCat.id
+                    resolvedCategoryName = existingCat.name
+                } else if (action.categoryName.isNotBlank() && action.categoryName != "عام") {
+                    val created = repository.addCategory(action.categoryName)
+                    resolvedCategoryId = created.getOrDefault("")
+                    resolvedCategoryName = action.categoryName
+                } else {
+                    resolvedCategoryId = categories.firstOrNull()?.id.orEmpty()
+                    resolvedCategoryName = categories.firstOrNull()?.name ?: "عام"
+                }
+
+                val res = repository.addProduct(
+                    name = action.productName,
+                    sku = null,
+                    categoryId = resolvedCategoryId,
+                    categoryName = resolvedCategoryName,
+                    unit = action.unit,
+                    price = action.price,
+                    costPrice = action.costPrice,
+                    quantity = action.quantity,
+                    minStockThreshold = 5L,
+                    imagePath = null
+                )
+                if (res.isSuccess) {
+                    "أُضيف منتج جديد: ${action.productName}"
+                } else {
+                    "تعذرت إضافة: ${action.productName}"
+                }
+            }
+
+            is GeminiAppAction.RestockProduct -> {
+                val products = (productsState.value as? UiState.Success)?.data.orEmpty()
+                val match = findBestProductMatch(action.productQuery, products)
+                if (match == null) {
+                    "لم يتم العثور على: ${action.productQuery}"
+                } else {
+                    val newQty = (match.quantity + action.addedQuantity).coerceAtMost(1_000_000L)
+                    val res = repository.restockProduct(match.id, newQty)
+                    if (res.isSuccess) {
+                        "تم تزويد ${match.name} (+${action.addedQuantity})"
+                    } else {
+                        "تعذر تزويد ${match.name}"
+                    }
+                }
+            }
+
+            is GeminiAppAction.SetTheme -> {
+                settingsRepository.updateThemeMode(action.themeMode)
+                "المظهر: ${action.themeMode.arabicLabel}"
+            }
+
+            is GeminiAppAction.SetCurrency -> {
+                settingsRepository.updateCurrency(action.currency)
+                repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
+                "العملة: ${action.currency.arabicName}"
+            }
+
+            is GeminiAppAction.SetReceiptTemplate -> {
+                settingsRepository.updateReceiptTemplate(action.template)
+                repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
+                "القالب: ${action.template.arabicName}"
+            }
+
+            is GeminiAppAction.SetTaxRate -> {
+                settingsRepository.updateTaxRate(action.taxRatePercent)
+                repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
+                "الضريبة: ${action.taxRatePercent}%"
+            }
+
+            is GeminiAppAction.SetStoreName -> {
+                settingsRepository.updateStoreName(action.storeName)
+                repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
+                "اسم المتجر: ${action.storeName}"
+            }
+
+            GeminiAppAction.OpenSettings -> {
+                _geminiUiCommands.emit(GeminiUiCommand.OpenSettings)
+                "فتح الإعدادات"
+            }
+
+            GeminiAppAction.OpenReceiptDesign -> {
+                _geminiUiCommands.emit(GeminiUiCommand.OpenReceiptDesign)
+                "فتح مصمم الفواتير"
+            }
+        }
+    }
+
+    fun handleScannedProductCode(rawCode: String): Boolean {
+        val clean = extractScanToken(rawCode)
+        val products = (productsState.value as? UiState.Success)?.data.orEmpty()
+        if (clean.isEmpty()) {
+            _snackbarMessage.value = "رمز QR غير مقروء"
+            return false
+        }
+        val normalized = normalizeArabicForMatch(clean)
+        val match = products.firstOrNull { it.id.equals(clean, ignoreCase = true) }
+            ?: products.firstOrNull { !it.sku.isNullOrBlank() && it.sku.equals(clean, ignoreCase = true) }
+            ?: products.firstOrNull { normalizeArabicForMatch(it.name) == normalized }
+            ?: products.firstOrNull { !it.sku.isNullOrBlank() && it.sku.contains(clean, ignoreCase = true) }
+
+        if (match == null) {
+            _snackbarMessage.value = "لم يتم العثور على منتج مطابق للرمز: $clean"
+            return false
+        }
+        if (match.quantity <= 0L) {
+            _snackbarMessage.value = "المنتج \"${match.name}\" نفد من المخزون"
+            return false
+        }
+        val existingQty = _cartQuantities.value[match.id] ?: 0L
+        if (existingQty >= match.quantity) {
+            _snackbarMessage.value = "بلغت الحد الأقصى المتوفر من \"${match.name}\""
+            return false
+        }
+        _cartQuantities.update { it + (match.id to (existingQty + 1L)) }
+        _snackbarMessage.value = "تم تفعيل وإضافة \"${match.name}\" تلقائياً إلى الطلب"
+        return true
+    }
+
+    private fun extractScanToken(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("PROSALES:", ignoreCase = true)) {
+            return trimmed.substringAfter(":").trim()
+        }
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val extracted = runCatching {
+                val obj = JSONObject(trimmed)
+                listOf("sku", "id", "code", "barcode", "name")
+                    .firstNotNullOfOrNull { key ->
+                        obj.optString(key).takeIf { it.isNotBlank() }
+                    }
+            }.getOrNull()
+            if (!extracted.isNullOrBlank()) return extracted.trim()
+        }
+        return trimmed
+    }
+
+    private fun findBestProductMatch(query: String, products: List<Product>): Product? {
+        val normalizedQuery = normalizeArabicForMatch(query)
+        if (normalizedQuery.isEmpty() || products.isEmpty()) return null
+        return products.firstOrNull { it.id == query }
+            ?: products.firstOrNull { it.id.startsWith(query, ignoreCase = true) }
+            ?: products.firstOrNull { !it.sku.isNullOrBlank() && it.sku.equals(query, ignoreCase = true) }
+            ?: products.firstOrNull { normalizeArabicForMatch(it.name) == normalizedQuery }
+            ?: products.firstOrNull { normalizeArabicForMatch(it.name).contains(normalizedQuery) }
+            ?: products.firstOrNull { normalizedQuery.contains(normalizeArabicForMatch(it.name)) }
+    }
+
+    private fun normalizeArabicForMatch(text: String): String {
+        return text.trim().lowercase()
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ة', 'ه')
+            .replace('ى', 'ي')
+    }
+
+    private fun routeArabicLabel(route: String): String = when (route) {
+        "dashboard" -> "الرئيسية"
+        "pos" -> "نقطة البيع"
+        "checkout" -> "تشيك أوت"
+        "inventory" -> "المخزون"
+        "sales" -> "المبيعات"
+        else -> route
     }
 
     private fun computeDashboardMetrics(

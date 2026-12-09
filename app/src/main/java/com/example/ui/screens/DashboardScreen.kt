@@ -25,6 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Inventory2
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Product
 import com.example.data.model.StoreSettings
+import com.example.ui.components.GeminiBrandLogo
 import com.example.ui.components.MetricStatCard
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
@@ -78,6 +82,7 @@ import com.example.ui.components.StockStatusPill
 import com.example.ui.components.TopSellingProductsChart
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatNumber
+import com.example.ui.state.CloudSyncStatus
 import com.example.ui.state.DashboardMetrics
 import com.example.ui.state.UiState
 import com.example.ui.theme.LocalProSalesColors
@@ -86,6 +91,8 @@ import com.example.ui.theme.LocalProSalesColors
 fun DashboardScreen(
     storeSettings: StoreSettings,
     isDarkTheme: Boolean,
+    cloudSyncStatus: CloudSyncStatus,
+    userEmail: String?,
     metrics: DashboardMetrics,
     productsState: UiState<List<Product>>,
     onNavigateToPos: () -> Unit,
@@ -94,6 +101,7 @@ fun DashboardScreen(
     onToggleDarkMode: () -> Unit,
     onOpenReceiptDesign: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenGemini: () -> Unit,
     onRestockProduct: (Product, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -150,11 +158,47 @@ fun DashboardScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "لوحة تحكم المبيعات والمخزون",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            val (syncIcon, syncTint, syncText) = when (cloudSyncStatus) {
+                                CloudSyncStatus.Synced -> Triple(
+                                    Icons.Rounded.CloudDone,
+                                    semantic.success,
+                                    "متزامن • ${userEmail ?: "حساب جوجل"}"
+                                )
+                                CloudSyncStatus.Syncing -> Triple(
+                                    Icons.Rounded.CloudSync,
+                                    MaterialTheme.colorScheme.primary,
+                                    "جاري المزامنة..."
+                                )
+                                is CloudSyncStatus.OfflineOrError -> Triple(
+                                    Icons.Rounded.CloudOff,
+                                    semantic.warning,
+                                    "أوفلاين • محفوظ محلياً"
+                                )
+                                CloudSyncStatus.Idle -> Triple(
+                                    Icons.Rounded.CloudDone,
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    "لوحة تحكم المبيعات والمخزون"
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable(onClick = onOpenSettings)
+                            ) {
+                                Icon(
+                                    imageVector = syncIcon,
+                                    contentDescription = syncText,
+                                    tint = syncTint,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = syncText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = syncTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -316,6 +360,69 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Gemini Assistant Quick Access Card
+            item {
+                Card(
+                    onClick = onOpenGemini,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_gemini_card")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    GeminiBrandLogo(
+                                        size = 26.dp,
+                                        contentDescriptionText = "مساعد جيميناي الذكي"
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "مساعد جيميناي الذكي",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "اسأل عن المبيعات والمخزون أو اطلب تنفيذ أي أمر في التطبيق",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onOpenGemini) {
+                            Text("اسأل الآن")
                         }
                     }
                 }

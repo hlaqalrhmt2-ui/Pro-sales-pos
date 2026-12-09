@@ -26,9 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -80,6 +86,7 @@ import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
 import com.example.data.repository.AppUpdateCheckState
 import com.example.data.repository.AppUpdateHelper
+import com.example.ui.state.CloudSyncStatus
 import com.example.ui.state.DailySalesBar
 import com.example.ui.theme.LocalProSalesColors
 import java.text.NumberFormat
@@ -559,6 +566,11 @@ fun ProSalesEmptyState(
 fun StoreSettingsModalSheet(
     currentSettings: StoreSettings,
     appUpdateState: AppUpdateCheckState,
+    userDisplayName: String?,
+    userEmail: String?,
+    cloudSyncStatus: CloudSyncStatus,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
     onSave: (storeName: String, currency: CurrencyConfig, taxRatePercent: Double) -> Unit,
     onUpdateThemeMode: (AppThemeMode) -> Unit,
     onOpenReceiptDesign: () -> Unit,
@@ -597,10 +609,139 @@ fun StoreSettingsModalSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "إعدادات المتجر والمظهر",
+                    text = "إعدادات المتجر والحساب",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            // Linked Google Account & Cloud Sync Status Card
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = "حساب جوجل",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: "حساب جوجل المرتبط",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = userEmail?.takeIf { it.isNotBlank() } ?: "مزامنة سحابية مفعّلة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    val (syncIcon, syncColor, syncLabel) = when (cloudSyncStatus) {
+                        CloudSyncStatus.Synced -> Triple(
+                            Icons.Rounded.CloudDone,
+                            semantic.success,
+                            "متزامن سحابياً • يعمل أوفلاين عند انقطاع الإنترنت"
+                        )
+                        CloudSyncStatus.Syncing -> Triple(
+                            Icons.Rounded.CloudSync,
+                            MaterialTheme.colorScheme.primary,
+                            "جاري المزامنة مع السحابة..."
+                        )
+                        is CloudSyncStatus.OfflineOrError -> Triple(
+                            Icons.Rounded.CloudOff,
+                            semantic.warning,
+                            cloudSyncStatus.message
+                        )
+                        CloudSyncStatus.Idle -> Triple(
+                            Icons.Rounded.CloudDone,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            "جاهز للمزامنة بين الأجهزة"
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = syncIcon,
+                            contentDescription = syncLabel,
+                            tint = syncColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = syncLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = syncColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        FilledTonalButton(
+                            onClick = onSyncNow,
+                            enabled = cloudSyncStatus != CloudSyncStatus.Syncing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("sync_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "مزامنة الآن",
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("مزامنة الآن")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onSignOut()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("sign_out_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = "تسجيل الخروج",
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("تسجيل الخروج")
+                        }
+                    }
+                }
             }
 
             // Theme Mode Selection (System / Light / Dark)

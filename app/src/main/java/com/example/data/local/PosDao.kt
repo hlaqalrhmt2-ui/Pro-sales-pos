@@ -112,4 +112,25 @@ interface PosDao {
 
     @Query("DELETE FROM sales WHERE id = :saleId")
     suspend fun deleteSaleById(saleId: String)
+
+    @Query("SELECT * FROM categories")
+    suspend fun getAllCategoriesOnce(): List<CategoryEntity>
+
+    @Query("SELECT * FROM products")
+    suspend fun getAllProductsOnce(): List<ProductEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProducts(products: List<ProductEntity>)
+
+    @Query("SELECT * FROM sales")
+    suspend fun getAllSalesOnce(): List<SaleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSales(sales: List<SaleEntity>)
+
+    @Query("SELECT * FROM sale_items")
+    suspend fun getAllSaleItemsOnce(): List<SaleItemEntity>
+
+    @Query("DELETE FROM sale_items WHERE saleId = :saleId")
+    suspend fun deleteSaleItemsBySaleId(saleId: String)
 }

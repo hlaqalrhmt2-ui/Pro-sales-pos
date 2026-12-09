@@ -37,6 +37,7 @@ data class ProductEntity(
     val quantity: Long,
     val minStockThreshold: Long,
     val totalSold: Long,
+    val imagePath: String? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long
 ) {
@@ -52,6 +53,7 @@ data class ProductEntity(
         quantity = quantity,
         minStockThreshold = minStockThreshold,
         totalSold = totalSold,
+        imagePath = imagePath,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis
     )

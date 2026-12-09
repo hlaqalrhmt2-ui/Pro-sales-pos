@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -62,14 +66,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ImageStorageHelper
 import com.example.data.model.Category
 import com.example.data.model.CurrencyConfig
 import com.example.data.model.Product
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.formatCurrency
@@ -84,8 +91,8 @@ fun InventoryScreen(
     categoriesState: UiState<List<Category>>,
     initialLowStockOnly: Boolean,
     isBusy: Boolean,
-    onAddProduct: (String, String?, String, String, String, Double, Double, Long, Long, () -> Unit) -> Unit,
-    onUpdateProduct: (String, String, String?, String, String, String, Double, Double, Long, Long, () -> Unit) -> Unit,
+    onAddProduct: (String, String?, String, String, String, Double, Double, Long, Long, String?, () -> Unit) -> Unit,
+    onUpdateProduct: (String, String, String?, String, String, String, Double, Double, Long, Long, String?, () -> Unit) -> Unit,
     onRestockProduct: (Product, Long) -> Unit,
     onDeleteProduct: (Product) -> Unit,
     onAddCategory: (String, String, (String) -> Unit) -> Unit,
@@ -338,14 +345,14 @@ fun InventoryScreen(
                 onQuickAddCategory = { newCatName, onCreated ->
                     onAddCategory(newCatName, "#2563EB", onCreated)
                 },
-                onSave = { name, sku, catId, catName, unit, price, costPrice, qty, threshold ->
+                onSave = { name, sku, catId, catName, unit, price, costPrice, qty, threshold, imagePath ->
                     val existing = editingProduct
                     if (existing == null) {
-                        onAddProduct(name, sku, catId, catName, unit, price, costPrice, qty, threshold) {
+                        onAddProduct(name, sku, catId, catName, unit, price, costPrice, qty, threshold, imagePath) {
                             showProductEditor = false
                         }
                     } else {
-                        onUpdateProduct(existing.id, name, sku, catId, catName, unit, price, costPrice, qty, threshold) {
+                        onUpdateProduct(existing.id, name, sku, catId, catName, unit, price, costPrice, qty, threshold, imagePath) {
                             showProductEditor = false
                         }
                     }
@@ -439,6 +446,13 @@ private fun InventoryProductCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                ProductThumbnail(
+                    imagePath = product.imagePath,
+                    contentDescription = product.name,
+                    size = 54.dp,
+                    cornerRadius = 12.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
@@ -561,9 +575,10 @@ private fun ProductEditorSheetContent(
     categories: List<Category>,
     isBusy: Boolean,
     onQuickAddCategory: (String, (String) -> Unit) -> Unit,
-    onSave: (String, String?, String, String, String, Double, Double, Long, Long) -> Unit,
+    onSave: (String, String?, String, String, String, Double, Double, Long, Long, String?) -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember(existingProduct) { mutableStateOf(existingProduct?.name ?: "") }
     var sku by remember(existingProduct) { mutableStateOf(existingProduct?.sku ?: "") }
     var unit by remember(existingProduct) { mutableStateOf(existingProduct?.unit ?: "قطعة") }
@@ -581,9 +596,26 @@ private fun ProductEditorSheetContent(
     }
     var selectedCatId by remember(existingProduct) { mutableStateOf(existingProduct?.categoryId ?: "") }
     var selectedCatName by remember(existingProduct) { mutableStateOf(existingProduct?.categoryName ?: "عام") }
+    var imagePath by remember(existingProduct) { mutableStateOf(existingProduct?.imagePath) }
     var categoryExpanded by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
     var showNewCatRow by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val saved = ImageStorageHelper.savePickedImage(
+                context = context,
+                sourceUri = uri,
+                subfolder = "products",
+                maxDimensionPx = 512
+            )
+            if (saved != null) {
+                imagePath = saved
+            }
+        }
+    }
 
     val parsedPrice = priceStr.toDoubleOrNull()
     val parsedCostPrice = if (costPriceStr.isBlank()) 0.0 else costPriceStr.toDoubleOrNull()
@@ -607,6 +639,64 @@ private fun ProductEditorSheetContent(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
+
+        // Product Image Picker Card
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(12.dp)
+            ) {
+                ProductThumbnail(
+                    imagePath = imagePath,
+                    contentDescription = "صورة المنتج",
+                    size = 64.dp,
+                    cornerRadius = 14.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "صورة المنتج (اختياري)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.testTag("pick_product_image_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "اختيار صورة للمنتج",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (imagePath == null) "اختيار صورة" else "تغيير الصورة")
+                        }
+                        if (imagePath != null) {
+                            OutlinedButton(
+                                onClick = { imagePath = null },
+                                modifier = Modifier.testTag("remove_product_image_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "إزالة صورة المنتج",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = name,
@@ -818,7 +908,8 @@ private fun ProductEditorSheetContent(
                             parsedPrice!!,
                             parsedCostPrice!!,
                             parsedQty!!,
-                            parsedThreshold!!
+                            parsedThreshold!!,
+                            imagePath
                         )
                     }
                 },

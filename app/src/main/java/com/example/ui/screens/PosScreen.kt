@@ -71,7 +71,10 @@ import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
+import com.example.data.model.ReceiptTemplate
 import com.example.data.model.StoreSettings
+import com.example.ui.components.PrinterStatusPreCheckBar
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.StockStatusPill
@@ -95,6 +98,8 @@ fun PosScreen(
     onClearCart: () -> Unit,
     onCompleteSale: (PaymentMethod, Double, String?) -> Unit,
     onDismissReceipt: () -> Unit,
+    onSelectTemplate: (ReceiptTemplate) -> Unit,
+    onOpenDesignStudio: () -> Unit,
     onOpenSettings: () -> Unit,
     onNavigateToInventory: () -> Unit,
     modifier: Modifier = Modifier
@@ -199,6 +204,8 @@ fun PosScreen(
                                 .fillMaxWidth()
                                 .testTag("pos_search_input")
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PrinterStatusPreCheckBar(storeSettings = storeSettings)
                     }
 
                     // Category Filter Chips
@@ -447,7 +454,10 @@ fun PosScreen(
 
     latestReceipt?.let { receipt ->
         ProfessionalReceiptPreviewModal(
-            receipt = receipt.toPrintable(storeSettings.storeName),
+            receipt = receipt.toPrintable(storeSettings),
+            storeSettings = storeSettings,
+            onSelectTemplate = onSelectTemplate,
+            onOpenDesignStudio = onOpenDesignStudio,
             onDismiss = onDismissReceipt
         )
     }
@@ -519,6 +529,16 @@ private fun PosProductTile(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
+            if (!product.imagePath.isNullOrBlank()) {
+                ProductThumbnail(
+                    imagePath = product.imagePath,
+                    contentDescription = product.name,
+                    size = 64.dp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             Text(
                 text = product.name,
                 style = MaterialTheme.typography.titleSmall,

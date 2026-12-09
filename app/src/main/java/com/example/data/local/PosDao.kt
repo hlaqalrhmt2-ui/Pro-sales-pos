@@ -41,6 +41,7 @@ interface PosDao {
             costPrice = :costPrice,
             quantity = :quantity,
             minStockThreshold = :minStockThreshold,
+            imagePath = :imagePath,
             updatedAtMillis = :updatedAtMillis
         WHERE id = :productId
         """
@@ -56,6 +57,7 @@ interface PosDao {
         costPrice: Double,
         quantity: Long,
         minStockThreshold: Long,
+        imagePath: String?,
         updatedAtMillis: Long
     )
 
@@ -92,6 +94,21 @@ interface PosDao {
 
     @Query("SELECT COUNT(*) FROM sales WHERE createdAtMillis >= :startMillis")
     suspend fun countSalesSince(startMillis: Long): Int
+
+    @Query(
+        """
+        UPDATE products SET
+            quantity = quantity + :qtyDelta,
+            totalSold = CASE WHEN totalSold >= :qtyDelta THEN totalSold - :qtyDelta ELSE 0 END,
+            updatedAtMillis = :updatedAtMillis
+        WHERE id = :productId
+        """
+    )
+    suspend fun restoreStockAfterSaleDelete(
+        productId: String,
+        qtyDelta: Long,
+        updatedAtMillis: Long
+    )
 
     @Query("DELETE FROM sales WHERE id = :saleId")
     suspend fun deleteSaleById(saleId: String)

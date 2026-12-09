@@ -24,10 +24,82 @@ enum class CurrencyConfig(
     }
 }
 
+enum class AppThemeMode(val arabicLabel: String) {
+    SYSTEM("تلقائي"),
+    LIGHT("نهاري"),
+    DARK("ليلي");
+
+    companion object {
+        fun fromRaw(raw: String?): AppThemeMode =
+            entries.firstOrNull { it.name == raw } ?: SYSTEM
+    }
+}
+
+enum class ReceiptTemplate(
+    val arabicName: String,
+    val subtitle: String,
+    val accentHex: String
+) {
+    RESTAURANT_TICKET(
+        arabicName = "تذكرة مطاعم وكافيهات",
+        subtitle = "رقم طلب بارز وتنسيق مثالي لإضافات الزبائن",
+        accentHex = "#0F172A"
+    ),
+    CLASSIC_THERMAL(
+        arabicName = "حراري كلاسيكي",
+        subtitle = "أبيض وأسود عالي التباين لطابعات الكاشير",
+        accentHex = "#1E293B"
+    ),
+    MODERN_GRADIENT(
+        arabicName = "عصري متدرج",
+        subtitle = "شريط لوني عصري وبطاقات مريحة للعين",
+        accentHex = "#1D4ED8"
+    ),
+    LUXURY_DARK(
+        arabicName = "فاخر داكن",
+        subtitle = "ترويسة داكنة فخمة مع لمسات ذهبية أنيقة",
+        accentHex = "#B45309"
+    ),
+    MINIMAL_COMPACT(
+        arabicName = "بسيط وموفّر للورق",
+        subtitle = "مضغوط وواضح لتقليل طول الإيصال",
+        accentHex = "#475569"
+    ),
+    BUSINESS_GRID(
+        arabicName = "تجاري مفصّل",
+        subtitle = "جداول مؤطرة واضحة للفواتير الضريبية",
+        accentHex = "#0369A1"
+    ),
+    FRESH_EMERALD(
+        arabicName = "أخضر عصري",
+        subtitle = "ألوان نضرة مناسبة للمخابز والمطاعم الصحية",
+        accentHex = "#0F766E"
+    ),
+    ROYAL_FRAME(
+        arabicName = "إطار ملكي",
+        subtitle = "إطار كامل وشعار متوسط بطابع رسمي",
+        accentHex = "#6D28D9"
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): ReceiptTemplate =
+            entries.firstOrNull { it.name == raw } ?: RESTAURANT_TICKET
+    }
+}
+
 data class StoreSettings(
-    val storeName: String = "ProSales",
+    val storeName: String = "مطعم ومتجر الخير",
+    val storeSubtitleOrAddress: String = "",
+    val storeLogoPath: String? = null,
     val currency: CurrencyConfig = CurrencyConfig.JOD,
-    val taxRatePercent: Double = 0.0
+    val taxRatePercent: Double = 0.0,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val receiptTemplate: ReceiptTemplate = ReceiptTemplate.RESTAURANT_TICKET,
+    val showLogoOnReceipt: Boolean = true,
+    val showOrderNumberOnReceipt: Boolean = true,
+    val showBarcodeOnReceipt: Boolean = true,
+    val receiptFooterText: String = "شكراً لزيارتكم • نتشرف بخدمتكم",
+    val updateRepoSlug: String = ""
 )
 
 enum class PaymentMethod(val arabicLabel: String) {
@@ -71,6 +143,7 @@ data class Product(
     val quantity: Long = 0L,
     val minStockThreshold: Long = 5L,
     val totalSold: Long = 0L,
+    val imagePath: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {

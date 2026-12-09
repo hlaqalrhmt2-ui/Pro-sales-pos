@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +20,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -45,11 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ReceiptTemplate
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
@@ -75,11 +83,16 @@ fun SalesHistoryScreen(
     saleItemsState: UiState<List<SaleItem>>?,
     onSelectSale: (Sale) -> Unit,
     onClearSelectedSale: () -> Unit,
+    onDeleteSale: (Sale, Boolean) -> Unit,
+    onSelectTemplate: (ReceiptTemplate) -> Unit,
+    onOpenDesignStudio: () -> Unit,
     onNavigateToPos: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var todayOnly by remember { mutableStateOf(false) }
     var selectedSale by remember { mutableStateOf<Sale?>(null) }
+    var deleteTargetSale by remember { mutableStateOf<Sale?>(null) }
+    var restoreStockOnDelete by remember { mutableStateOf(true) }
     var previewPrintableReceipt by remember { mutableStateOf<PrintableReceipt?>(null) }
     val context = LocalContext.current
     val semantic = LocalProSalesColors.current
@@ -280,6 +293,13 @@ fun SalesHistoryScreen(
                             }
                         }
 
+                        Text(
+                            text = "اضغط مطولاً على أي فاتورة لحذفها",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+
                         LazyColumn(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -291,6 +311,10 @@ fun SalesHistoryScreen(
                                     onClick = {
                                         selectedSale = sale
                                         onSelectSale(sale)
+                                    },
+                                    onLongClick = {
+                                        restoreStockOnDelete = true
+                                        deleteTargetSale = sale
                                     }
                                 )
                             }
@@ -502,7 +526,7 @@ fun SalesHistoryScreen(
                     Button(
                         onClick = {
                             val items = (saleItemsState as? UiState.Success)?.data.orEmpty()
-                            previewPrintableReceipt = sale.toPrintable(storeSettings.storeName, items)
+                            previewPrintableReceipt = sale.toPrintable(storeSettings, items)
                         },
                         enabled = saleItemsState is UiState.Success,
                         modifier = Modifier
@@ -521,7 +545,7 @@ fun SalesHistoryScreen(
                     FilledTonalButton(
                         onClick = {
                             val items = (saleItemsState as? UiState.Success)?.data.orEmpty()
-                            shareReceiptPdf(context, sale.toPrintable(storeSettings.storeName, items))
+                            shareReceiptPdf(context, sale.toPrintable(storeSettings, items), storeSettings)
                         },
                         enabled = saleItemsState is UiState.Success,
                         modifier = Modifier
@@ -579,26 +603,101 @@ fun SalesHistoryScreen(
         }
     }
 
+    deleteTargetSale?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTargetSale = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "حذف عملية البيع",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "حذف الفاتورة ${target.displayOrderNumber()}؟",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "سيتم حذف الفاتورة رقم ${target.invoiceNumber} بقيمة ${formatCurrency(target.totalAmount, target.resolvedCurrency())} نهائياً من السجل.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = restoreStockOnDelete,
+                            onCheckedChange = { restoreStockOnDelete = it }
+                        )
+                        Text(
+                            text = "إرجاع الكميات المباعة إلى المخزون",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSale(target, restoreStockOnDelete)
+                        if (selectedSale?.id == target.id) {
+                            selectedSale = null
+                            onClearSelectedSale()
+                        }
+                        deleteTargetSale = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_sale_button")
+                ) {
+                    Text("حذف البيع")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTargetSale = null }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+
     previewPrintableReceipt?.let { printable ->
         ProfessionalReceiptPreviewModal(
             receipt = printable,
+            storeSettings = storeSettings,
+            onSelectTemplate = onSelectTemplate,
+            onOpenDesignStudio = onOpenDesignStudio,
             onDismiss = { previewPrintableReceipt = null }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SaleInvoiceCard(
     sale: Sale,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val saleCurrency = sale.resolvedCurrency()
     Card(
-        onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("sale_card_${sale.id}")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

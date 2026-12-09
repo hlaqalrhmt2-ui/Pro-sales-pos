@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SaleEntity::class,
         SaleItemEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class ProSalesDatabase : RoomDatabase() {
@@ -33,6 +33,12 @@ abstract class ProSalesDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN imagePath TEXT")
+            }
+        }
+
         fun getInstance(context: Context): ProSalesDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -40,7 +46,7 @@ abstract class ProSalesDatabase : RoomDatabase() {
                     ProSalesDatabase::class.java,
                     "prosales_pos.db"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

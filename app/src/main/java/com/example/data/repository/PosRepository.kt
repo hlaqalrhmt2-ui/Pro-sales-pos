@@ -111,7 +111,8 @@ class PosRepository(
         price: Double,
         costPrice: Double,
         quantity: Long,
-        minStockThreshold: Long
+        minStockThreshold: Long,
+        imagePath: String? = null
     ): Result<Unit> {
         return try {
             val cleanName = name.trim()
@@ -140,6 +141,7 @@ class PosRepository(
                     quantity = quantity,
                     minStockThreshold = minStockThreshold,
                     totalSold = 0L,
+                    imagePath = imagePath?.trim()?.takeIf { it.isNotEmpty() },
                     createdAtMillis = now,
                     updatedAtMillis = now
                 )
@@ -162,7 +164,8 @@ class PosRepository(
         price: Double,
         costPrice: Double,
         quantity: Long,
-        minStockThreshold: Long
+        minStockThreshold: Long,
+        imagePath: String? = null
     ): Result<Unit> {
         return try {
             require(productId.isNotBlank()) { "معرف المنتج غير صالح" }
@@ -189,6 +192,7 @@ class PosRepository(
                 costPrice = costPrice,
                 quantity = quantity,
                 minStockThreshold = minStockThreshold,
+                imagePath = imagePath?.trim()?.takeIf { it.isNotEmpty() },
                 updatedAtMillis = System.currentTimeMillis()
             )
             Result.success(Unit)
@@ -373,6 +377,33 @@ class PosRepository(
             require(saleId.isNotBlank()) { "معرف الفاتورة غير صالح" }
             val items = dao.getSaleItems(saleId).map { it.toDomain() }
             Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSale(saleId: String, restoreStock: Boolean = true): Result<Unit> {
+        return try {
+            require(saleId.isNotBlank()) { "معرف الفاتورة غير صالح" }
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                if (restoreStock) {
+                    val items = dao.getSaleItems(saleId)
+                    items.forEach { item ->
+                        if (item.quantity > 0L) {
+                            dao.restoreStockAfterSaleDelete(
+                                productId = item.productId,
+                                qtyDelta = item.quantity,
+                                updatedAtMillis = now
+                            )
+                        }
+                    }
+                }
+                dao.deleteSaleById(saleId)
+            }
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

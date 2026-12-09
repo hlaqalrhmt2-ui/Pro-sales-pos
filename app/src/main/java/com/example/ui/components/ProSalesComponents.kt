@@ -20,16 +20,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,19 +61,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppThemeMode
 import com.example.data.model.CheckoutReceipt
 import com.example.data.model.CurrencyConfig
 import com.example.data.model.Product
+import com.example.data.model.ReceiptTemplate
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
+import com.example.data.repository.AppUpdateCheckState
+import com.example.data.repository.AppUpdateHelper
 import com.example.ui.state.DailySalesBar
 import com.example.ui.theme.LocalProSalesColors
 import java.text.NumberFormat
@@ -546,9 +558,15 @@ fun ProSalesEmptyState(
 @Composable
 fun StoreSettingsModalSheet(
     currentSettings: StoreSettings,
+    appUpdateState: AppUpdateCheckState,
     onSave: (storeName: String, currency: CurrencyConfig, taxRatePercent: Double) -> Unit,
+    onUpdateThemeMode: (AppThemeMode) -> Unit,
+    onOpenReceiptDesign: () -> Unit,
+    onCheckAppUpdate: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val semantic = LocalProSalesColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var storeName by remember(currentSettings) { mutableStateOf(currentSettings.storeName) }
     var selectedCurrency by remember(currentSettings) { mutableStateOf(currentSettings.currency) }
@@ -558,6 +576,7 @@ fun StoreSettingsModalSheet(
             else currentSettings.taxRatePercent.toString()
         )
     }
+    var repoSlug by remember(currentSettings.updateRepoSlug) { mutableStateOf(currentSettings.updateRepoSlug) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -567,26 +586,69 @@ fun StoreSettingsModalSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Rounded.CurrencyExchange,
-                    contentDescription = "إعدادات المتجر والعملة",
+                    contentDescription = "إعدادات المتجر والمظهر والتحديثات",
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "إعدادات المتجر والعملة",
+                    text = "إعدادات المتجر والمظهر",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
 
+            // Theme Mode Selection (System / Light / Dark)
+            Text(
+                text = "مظهر التطبيق",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AppThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = currentSettings.themeMode == mode,
+                        onClick = { onUpdateThemeMode(mode) },
+                        label = { Text(mode.arabicLabel) },
+                        modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}")
+                    )
+                }
+            }
+
+            // Receipt Design Studio & Templates Entry
+            FilledTonalButton(
+                onClick = {
+                    onDismiss()
+                    onOpenReceiptDesign()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_receipt_design_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "تصميم الفاتورة والشعار",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("تصميم الفاتورة والشعار والقوالب (${ReceiptTemplate.entries.size})")
+            }
+
+            HorizontalDivider()
+
             OutlinedTextField(
                 value = storeName,
                 onValueChange = { if (it.length <= 50) storeName = it },
-                label = { Text("اسم المتجر") },
+                label = { Text("اسم المتجر أو المطعم") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -626,7 +688,7 @@ fun StoreSettingsModalSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
+                    .height(210.dp)
             ) {
                 items(CurrencyConfig.entries, key = { it.code }) { currency ->
                     val isSelected = selectedCurrency == currency
@@ -682,23 +744,156 @@ fun StoreSettingsModalSheet(
                 }
             }
 
+            HorizontalDivider()
+
+            // App Update Checker Section
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "تحديثات التطبيق",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "تحديثات التطبيق",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "الإصدار ${AppUpdateHelper.currentVersionLabel()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = repoSlug,
+                        onValueChange = { if (it.length <= 120) repoSlug = it },
+                        label = { Text("مستودع التحديثات (اسم_المستخدم/اسم_المشروع)") },
+                        placeholder = { Text("مثال: username/Pro-sales-pos") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_repo_input")
+                    )
+
+                    when (appUpdateState) {
+                        is AppUpdateCheckState.Idle -> Unit
+                        is AppUpdateCheckState.Checking -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "جاري فحص التحديثات...",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        is AppUpdateCheckState.UpToDate -> {
+                            Text(
+                                text = "التطبيق محدث لأحدث إصدار (${appUpdateState.currentVersion})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.success,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        is AppUpdateCheckState.UpdateAvailable -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "يتوفر تحديث جديد: ${appUpdateState.latestVersion}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Button(
+                                    onClick = {
+                                        AppUpdateHelper.openExternalUrl(
+                                            context,
+                                            appUpdateState.downloadUrl
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("تنزيل وتثبيت التحديث الجديد")
+                                }
+                            }
+                        }
+                        is AppUpdateCheckState.Error -> {
+                            Text(
+                                text = appUpdateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.danger
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onCheckAppUpdate(repoSlug) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("check_app_update_button")
+                        ) {
+                            Text("فحص التحديثات")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                AppUpdateHelper.openPlayStoreUpdate(context)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text("فتح المتجر")
+                        }
+                    }
+                }
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
                 ) {
                     Text("إلغاء")
                 }
                 Button(
                     onClick = {
                         val tax = (taxRateStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 50.0)
-                        onSave(storeName.trim().ifEmpty { "ProSales" }, selectedCurrency, tax)
+                        onSave(storeName.trim().ifEmpty { "مطعم ومتجر الخير" }, selectedCurrency, tax)
                         onDismiss()
                     },
-                    modifier = Modifier.weight(1.4f)
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,

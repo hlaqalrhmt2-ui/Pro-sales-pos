@@ -26,8 +26,11 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -67,7 +70,9 @@ import com.example.R
 import com.example.data.model.Product
 import com.example.data.model.StoreSettings
 import com.example.ui.components.MetricStatCard
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
+import com.example.ui.components.RestaurantLogoThumbnail
 import com.example.ui.components.SevenDaySalesChart
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.TopSellingProductsChart
@@ -80,11 +85,14 @@ import com.example.ui.theme.LocalProSalesColors
 @Composable
 fun DashboardScreen(
     storeSettings: StoreSettings,
+    isDarkTheme: Boolean,
     metrics: DashboardMetrics,
     productsState: UiState<List<Product>>,
     onNavigateToPos: () -> Unit,
     onNavigateToLowStock: () -> Unit,
     onNavigateToInventory: () -> Unit,
+    onToggleDarkMode: () -> Unit,
+    onOpenReceiptDesign: () -> Unit,
     onOpenSettings: () -> Unit,
     onRestockProduct: (Product, Long) -> Unit,
     modifier: Modifier = Modifier
@@ -115,14 +123,23 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_prosales_topo_p),
-                            contentDescription = "شعار ProSales",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
+                        if (!storeSettings.storeLogoPath.isNullOrBlank()) {
+                            RestaurantLogoThumbnail(
+                                logoPath = storeSettings.storeLogoPath,
+                                contentDescription = "شعار ${storeSettings.storeName}",
+                                size = 44.dp,
+                                cornerRadius = 12.dp
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_prosales_topo_p),
+                                contentDescription = "شعار التطبيق",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
@@ -142,6 +159,26 @@ fun DashboardScreen(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleDarkMode,
+                            modifier = Modifier.testTag("dark_mode_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDarkTheme) "تفعيل الوضع النهاري" else "تفعيل الوضع الليلي",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenReceiptDesign,
+                            modifier = Modifier.testTag("dashboard_receipt_design_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = "تصميم الفاتورة والشعار",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Surface(
                             onClick = onOpenSettings,
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -160,7 +197,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "${currency.symbol} (${currency.code})",
+                                    text = currency.symbol,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     fontWeight = FontWeight.Bold
@@ -652,18 +689,25 @@ private fun TopProductRowCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Text(
                     text = "$rank",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            ProductThumbnail(
+                imagePath = product.imagePath,
+                contentDescription = product.name,
+                size = 42.dp,
+                cornerRadius = 10.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = product.name,

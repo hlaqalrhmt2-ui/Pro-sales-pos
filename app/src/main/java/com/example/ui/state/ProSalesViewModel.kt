@@ -3,7 +3,9 @@ package com.example.ui.state
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.ImageStorageHelper
 import com.example.data.local.StoreSettingsRepository
+import com.example.data.model.AppThemeMode
 import com.example.data.model.CartLineItem
 import com.example.data.model.Category
 import com.example.data.model.CheckoutReceipt
@@ -11,9 +13,12 @@ import com.example.data.model.CurrencyConfig
 import com.example.data.model.OrderType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
+import com.example.data.model.ReceiptTemplate
 import com.example.data.model.Sale
 import com.example.data.model.SaleItem
 import com.example.data.model.StoreSettings
+import com.example.data.repository.AppUpdateCheckState
+import com.example.data.repository.AppUpdateHelper
 import com.example.data.repository.PosRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,6 +180,9 @@ class ProSalesViewModel(
     private val _saleItemsState = MutableStateFlow<UiState<List<SaleItem>>?>(null)
     val saleItemsState: StateFlow<UiState<List<SaleItem>>?> = _saleItemsState.asStateFlow()
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
+    val appUpdateState: StateFlow<AppUpdateCheckState> = _appUpdateState.asStateFlow()
+
     fun updateCurrency(currency: CurrencyConfig) {
         viewModelScope.launch {
             settingsRepository.updateCurrency(currency)
@@ -188,6 +196,83 @@ class ProSalesViewModel(
             settingsRepository.updateCurrency(currency)
             settingsRepository.updateTaxRate(taxRatePercent)
             _snackbarMessage.value = "تم حفظ إعدادات المتجر والعملة"
+        }
+    }
+
+    fun updateThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.updateThemeMode(mode)
+        }
+    }
+
+    fun toggleDarkMode(currentlyDark: Boolean) {
+        val next = if (currentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+        updateThemeMode(next)
+        _snackbarMessage.value = if (next == AppThemeMode.DARK) {
+            "تم تفعيل الوضع الليلي"
+        } else {
+            "تم تفعيل الوضع النهاري"
+        }
+    }
+
+    fun updateReceiptTemplate(template: ReceiptTemplate) {
+        viewModelScope.launch {
+            settingsRepository.updateReceiptTemplate(template)
+            _snackbarMessage.value = "تم تطبيق قالب الفاتورة: ${template.arabicName}"
+        }
+    }
+
+    fun updateReceiptDesign(
+        storeName: String,
+        subtitleOrAddress: String,
+        storeLogoPath: String?,
+        template: ReceiptTemplate,
+        showLogo: Boolean,
+        showOrderNumber: Boolean,
+        showBarcode: Boolean,
+        footerText: String
+    ) {
+        val previousLogo = storeSettings.value.storeLogoPath
+        if (previousLogo != null && previousLogo != storeLogoPath) {
+            ImageStorageHelper.deleteImageFile(previousLogo)
+        }
+        viewModelScope.launch {
+            settingsRepository.updateReceiptDesign(
+                storeName = storeName,
+                subtitleOrAddress = subtitleOrAddress,
+                storeLogoPath = storeLogoPath,
+                template = template,
+                showLogo = showLogo,
+                showOrderNumber = showOrderNumber,
+                showBarcode = showBarcode,
+                footerText = footerText
+            )
+            _snackbarMessage.value = "تم حفظ تصميم الفاتورة والشعار بنجاح"
+        }
+    }
+
+    fun checkForAppUpdate(repoSlugInput: String) {
+        viewModelScope.launch {
+            settingsRepository.updateRepoSlug(repoSlugInput)
+            _appUpdateState.value = AppUpdateCheckState.Checking
+            _appUpdateState.value = AppUpdateHelper.checkGitHubRelease(repoSlugInput)
+        }
+    }
+
+    fun deleteSale(sale: Sale, restoreStock: Boolean = true) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.deleteSale(sale.id, restoreStock)
+            _isBusy.value = false
+            result.onSuccess {
+                _snackbarMessage.value = if (restoreStock) {
+                    "تم حذف الطلب ${sale.displayOrderNumber()} وإرجاع الكمية للمخزون"
+                } else {
+                    "تم حذف الطلب ${sale.displayOrderNumber()}"
+                }
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "تعذر حذف عملية البيع"
+            }
         }
     }
 
@@ -321,6 +406,7 @@ class ProSalesViewModel(
         costPrice: Double,
         quantity: Long,
         minStockThreshold: Long,
+        imagePath: String? = null,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -334,7 +420,8 @@ class ProSalesViewModel(
                 price = price,
                 costPrice = costPrice,
                 quantity = quantity,
-                minStockThreshold = minStockThreshold
+                minStockThreshold = minStockThreshold,
+                imagePath = imagePath
             )
             _isBusy.value = false
             result.onSuccess {
@@ -357,6 +444,7 @@ class ProSalesViewModel(
         costPrice: Double,
         quantity: Long,
         minStockThreshold: Long,
+        imagePath: String? = null,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -371,7 +459,8 @@ class ProSalesViewModel(
                 price = price,
                 costPrice = costPrice,
                 quantity = quantity,
-                minStockThreshold = minStockThreshold
+                minStockThreshold = minStockThreshold,
+                imagePath = imagePath
             )
             _isBusy.value = false
             result.onSuccess {

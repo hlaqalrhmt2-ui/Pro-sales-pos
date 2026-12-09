@@ -70,7 +70,10 @@ import com.example.data.model.CurrencyConfig
 import com.example.data.model.OrderType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.Product
+import com.example.data.model.ReceiptTemplate
 import com.example.data.model.StoreSettings
+import com.example.ui.components.PrinterStatusPreCheckBar
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.formatCurrency
@@ -112,6 +115,8 @@ fun CheckoutScreen(
         onReceiptIssued: ((CheckoutReceipt) -> Unit)?
     ) -> Unit,
     onDismissReceipt: () -> Unit,
+    onSelectTemplate: (ReceiptTemplate) -> Unit,
+    onOpenDesignStudio: () -> Unit,
     onNavigateToInventory: () -> Unit,
     onNavigateToPos: () -> Unit,
     modifier: Modifier = Modifier
@@ -235,6 +240,11 @@ fun CheckoutScreen(
                         }
                     }
                 }
+            }
+
+            // Pre-sale Device Printer Auto-Detection Bar
+            item {
+                PrinterStatusPreCheckBar(storeSettings = storeSettings)
             }
 
             // Order Type & Customer / Table Input
@@ -555,7 +565,8 @@ fun CheckoutScreen(
                                         ) { issued ->
                                             printReceiptOnDevice(
                                                 context = context,
-                                                receipt = issued.toPrintable(storeSettings.storeName)
+                                                receipt = issued.toPrintable(storeSettings),
+                                                settings = storeSettings
                                             )
                                         }
                                     },
@@ -628,7 +639,10 @@ fun CheckoutScreen(
 
     latestReceipt?.let { receipt ->
         ProfessionalReceiptPreviewModal(
-            receipt = receipt.toPrintable(storeSettings.storeName),
+            receipt = receipt.toPrintable(storeSettings),
+            storeSettings = storeSettings,
+            onSelectTemplate = onSelectTemplate,
+            onOpenDesignStudio = onOpenDesignStudio,
             onDismiss = onDismissReceipt
         )
     }
@@ -660,6 +674,16 @@ private fun QuickAddProductPill(
             .testTag("checkout_quick_add_${product.id}")
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
+            if (!product.imagePath.isNullOrBlank()) {
+                ProductThumbnail(
+                    imagePath = product.imagePath,
+                    contentDescription = product.name,
+                    size = 44.dp,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -739,6 +763,13 @@ private fun CheckoutOrderItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                ProductThumbnail(
+                    imagePath = line.product.imagePath,
+                    contentDescription = line.product.name,
+                    size = 42.dp,
+                    cornerRadius = 10.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = line.product.name,

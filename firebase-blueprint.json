@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "Product category for organizing ProSales store inventory",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Category display name in Arabic or English"
+        },
+        "colorHex": {
+          "type": "string",
+          "description": "Accent hex color for category chip"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when category was created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when category was last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["userId", "name", "colorHex", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory product with automatic stock deduction and low-stock threshold",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Product name"
+        },
+        "sku": {
+          "type": "string",
+          "description": "Optional SKU or barcode string"
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Associated category document ID or empty string if uncategorized"
+        },
+        "categoryName": {
+          "type": "string",
+          "description": "Denormalized category name for fast POS display"
+        },
+        "unit": {
+          "type": "string",
+          "description": "Unit of measure (e.g., قطعة, عبوة, كغ)"
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit selling price"
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Current stock quantity on hand"
+        },
+        "minStockThreshold": {
+          "type": "integer",
+          "description": "Minimum stock level before triggering low-stock alert"
+        },
+        "totalSold": {
+          "type": "integer",
+          "description": "Cumulative units sold across completed invoices"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "categoryId",
+        "categoryName",
+        "unit",
+        "price",
+        "quantity",
+        "minStockThreshold",
+        "totalSold",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Completed POS sales invoice",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID"
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "description": "Human-readable invoice reference number"
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Total monetary value of the invoice"
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Number of distinct line items in the invoice"
+        },
+        "totalUnits": {
+          "type": "integer",
+          "description": "Sum of quantities sold across all line items"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["CASH", "CARD", "TRANSFER"],
+          "description": "Payment method used at checkout"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional invoice note"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when sale occurred (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when sale was finalized (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "invoiceNumber",
+        "totalAmount",
+        "itemCount",
+        "totalUnits",
+        "paymentMethod",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SaleItem": {
+      "title": "SaleItem",
+      "description": "Line item belonging to a POS sales invoice",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID"
+        },
+        "saleId": {
+          "type": "string",
+          "description": "Parent Sale document ID"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Purchased Product document ID"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Product name snapshot at time of sale"
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Unit price at time of sale"
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Quantity sold in this line item"
+        },
+        "lineTotal": {
+          "type": "number",
+          "description": "unitPrice * quantity"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when line item was recorded (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "saleId",
+        "productId",
+        "productName",
+        "unitPrice",
+        "quantity",
+        "lineTotal",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Store product categories owned by a merchant user"
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Store inventory products owned by a merchant user"
+    },
+    "/users/{userId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Completed POS sales invoices owned by a merchant user"
+    },
+    "/users/{userId}/sales/{saleId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/SaleItem" },
+      "description": "Line items for each completed POS invoice"
+    }
+  }
+}

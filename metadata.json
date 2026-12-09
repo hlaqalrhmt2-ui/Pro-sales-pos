@@ -1,0 +1,6 @@
+{
+  "name": "ProSales",
+  "description": "نظام نقاط البيع (POS) وإدارة المخزون والمبيعات باللغة العربية مع لوحة تحكم وتنبيهات انخفاض المخزون.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

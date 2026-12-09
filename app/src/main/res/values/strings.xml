@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ProSales</string>
+    <string name="brand_subtitle">نظام نقاط البيع وإدارة المخزون</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_pos">نقطة البيع</string>
+    <string name="nav_inventory">المخزون</string>
+    <string name="nav_sales">المبيعات</string>
+    <string name="default_currency_symbol">د.أ</string>
+</resources>

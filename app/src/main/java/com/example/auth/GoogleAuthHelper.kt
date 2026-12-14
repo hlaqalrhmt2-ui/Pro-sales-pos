@@ -42,13 +42,24 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 object GoogleAuthHelper {
     private const val TAG = "GoogleAuthHelper"
+    private const val FALLBACK_WEB_CLIENT_ID =
+        "779280096675-cuerakludhs83l98c3pv4plq6be957gv.apps.googleusercontent.com"
+
+    private fun getWebClientId(context: Context): String {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId != 0) {
+            val str = runCatching { context.getString(resId) }.getOrNull()
+            if (!str.isNullOrBlank()) return str
+        }
+        return FALLBACK_WEB_CLIENT_ID
+    }
 
     suspend fun attemptAutoSignIn(context: Context) {
         val auth = Firebase.auth
         if (auth.currentUser != null) return
 
         try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val webClientId = getWebClientId(context)
             if (webClientId.isBlank()) return
 
             val credentialManager = CredentialManager.create(context)
@@ -87,7 +98,7 @@ object GoogleAuthHelper {
 
     suspend fun signInWithGoogle(context: Context): GoogleSignInOutcome {
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val webClientId = getWebClientId(context)
             if (webClientId.isBlank()) {
                 return GoogleSignInOutcome.Failure("معرف عميل جوجل غير مهيأ في التطبيق.")
             }

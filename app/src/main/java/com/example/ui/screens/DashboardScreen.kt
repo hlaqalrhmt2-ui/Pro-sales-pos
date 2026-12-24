@@ -120,108 +120,150 @@ fun DashboardScreen(
                 .widthIn(max = 960.dp)
                 .fillMaxSize()
         ) {
-            // ProSales Brand Header + Currency Pill + Store Settings
+            // ProSales Brand Header + Quick Action Bar
             item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (!storeSettings.storeLogoPath.isNullOrBlank()) {
-                            RestaurantLogoThumbnail(
-                                logoPath = storeSettings.storeLogoPath,
-                                contentDescription = "شعار ${storeSettings.storeName}",
-                                size = 44.dp,
-                                cornerRadius = 12.dp
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_prosales_topo_p),
-                                contentDescription = "شعار التطبيق",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = storeSettings.storeName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val (syncIcon, syncTint, syncText) = when (cloudSyncStatus) {
-                                CloudSyncStatus.Synced -> Triple(
-                                    Icons.Rounded.CloudDone,
-                                    semantic.success,
-                                    "متزامن • ${userEmail ?: "حساب جوجل"}"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (!storeSettings.storeLogoPath.isNullOrBlank()) {
+                                RestaurantLogoThumbnail(
+                                    logoPath = storeSettings.storeLogoPath,
+                                    contentDescription = "شعار ${storeSettings.storeName}",
+                                    size = 44.dp,
+                                    cornerRadius = 12.dp
                                 )
-                                CloudSyncStatus.Syncing -> Triple(
-                                    Icons.Rounded.CloudSync,
-                                    MaterialTheme.colorScheme.primary,
-                                    "جاري المزامنة..."
-                                )
-                                is CloudSyncStatus.OfflineOrError -> Triple(
-                                    Icons.Rounded.CloudOff,
-                                    semantic.warning,
-                                    "أوفلاين • محفوظ محلياً"
-                                )
-                                CloudSyncStatus.Idle -> Triple(
-                                    Icons.Rounded.CloudDone,
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
-                                    "لوحة تحكم المبيعات والمخزون"
+                            } else {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_prosales_topo_p),
+                                    contentDescription = "شعار التطبيق",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable(onClick = onOpenSettings)
-                            ) {
-                                Icon(
-                                    imageVector = syncIcon,
-                                    contentDescription = syncText,
-                                    tint = syncTint,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = syncText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = syncTint,
+                                    text = storeSettings.displayStoreName(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                val (syncIcon, syncTint, syncText) = when {
+                                    userEmail.isNullOrBlank() -> Triple(
+                                        Icons.Rounded.CloudOff,
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        "وضع محلي • اضغط لربط جوجل"
+                                    )
+                                    cloudSyncStatus is CloudSyncStatus.Synced -> Triple(
+                                        Icons.Rounded.CloudDone,
+                                        semantic.success,
+                                        "متزامن • $userEmail"
+                                    )
+                                    cloudSyncStatus is CloudSyncStatus.Syncing -> Triple(
+                                        Icons.Rounded.CloudSync,
+                                        MaterialTheme.colorScheme.primary,
+                                        "جاري المزامنة..."
+                                    )
+                                    cloudSyncStatus is CloudSyncStatus.OfflineOrError -> Triple(
+                                        Icons.Rounded.CloudOff,
+                                        semantic.warning,
+                                        "أوفلاين • محفوظ محلياً"
+                                    )
+                                    else -> Triple(
+                                        Icons.Rounded.CloudDone,
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        userEmail
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clickable(onClick = onOpenSettings)
+                                ) {
+                                    Icon(
+                                        imageVector = syncIcon,
+                                        contentDescription = syncText,
+                                        tint = syncTint,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = syncText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = syncTint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onToggleDarkMode,
+                                modifier = Modifier.testTag("dark_mode_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkTheme) "تفعيل الوضع النهاري" else "تفعيل الوضع الليلي",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("store_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "إعدادات المتجر",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onToggleDarkMode,
-                            modifier = Modifier.testTag("dark_mode_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = if (isDarkTheme) "تفعيل الوضع النهاري" else "تفعيل الوضع الليلي",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Surface(
                             onClick = onOpenReceiptDesign,
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.testTag("dashboard_receipt_design_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = "تصميم الفاتورة والشعار",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = "تصميم الفاتورة والشعار",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "تصميم الفاتورة",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         Surface(
                             onClick = onOpenSettings,
@@ -231,7 +273,7 @@ fun DashboardScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.CurrencyExchange,
@@ -239,24 +281,16 @@ fun DashboardScreen(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = currency.symbol,
+                                    text = "${currency.arabicName} (${currency.symbol})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.testTag("store_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "إعدادات المتجر",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }
@@ -312,7 +346,9 @@ fun DashboardScreen(
                                 text = formatCurrency(metrics.todaySalesTotal, currency),
                                 style = MaterialTheme.typography.displaySmall,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             Row(
@@ -551,7 +587,10 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.WarningAmber,
                                         contentDescription = "تنبيه انخفاض المخزون",
@@ -563,7 +602,9 @@ fun DashboardScreen(
                                         text = "تنبيهات انخفاض المخزون",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 TextButton(onClick = onNavigateToLowStock) {

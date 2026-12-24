@@ -240,7 +240,7 @@ data class CloudSaleItem(
 data class CloudStoreSettings(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val storeName: String = "مطعم ومتجر الخير",
+    val storeName: String = "",
     val storeSubtitleOrAddress: String = "",
     val currencyCode: String = CurrencyConfig.JOD.code,
     val taxRatePercent: Double = 0.0,
@@ -255,7 +255,7 @@ data class CloudStoreSettings(
     companion object {
         fun createMap(uid: String, settings: StoreSettings): Map<String, Any> = mapOf(
             "userId" to uid,
-            "storeName" to settings.storeName.trim().take(50).ifEmpty { "مطعم ومتجر الخير" },
+            "storeName" to settings.storeName.trim().take(50),
             "storeSubtitleOrAddress" to settings.storeSubtitleOrAddress.trim().take(90),
             "currencyCode" to settings.currency.code,
             "taxRatePercent" to settings.taxRatePercent.coerceIn(0.0, 50.0),
@@ -270,7 +270,7 @@ data class CloudStoreSettings(
         )
 
         fun updateMap(settings: StoreSettings): Map<String, Any> = mapOf(
-            "storeName" to settings.storeName.trim().take(50).ifEmpty { "مطعم ومتجر الخير" },
+            "storeName" to settings.storeName.trim().take(50),
             "storeSubtitleOrAddress" to settings.storeSubtitleOrAddress.trim().take(90),
             "currencyCode" to settings.currency.code,
             "taxRatePercent" to settings.taxRatePercent.coerceIn(0.0, 50.0),

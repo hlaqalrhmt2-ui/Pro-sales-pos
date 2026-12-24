@@ -87,34 +87,6 @@ class PosRepository(
         }
     }
 
-    suspend fun addSuggestedCategories(): Result<Unit> {
-        return try {
-            val now = System.currentTimeMillis()
-            val presets = listOf(
-                "مشروبات" to "#2563EB",
-                "مخبوزات" to "#F59E0B",
-                "إلكترونيات" to "#0D9488",
-                "مستلزمات يومية" to "#7C3AED"
-            ).mapIndexed { index, (name, hex) ->
-                CategoryEntity(
-                    id = UUID.randomUUID().toString(),
-                    name = name,
-                    colorHex = hex,
-                    createdAtMillis = now + index
-                )
-            }
-            dao.insertCategories(presets)
-            cloudSync?.let { sync ->
-                cloudScope.launch { presets.forEach { sync.upsertCategory(it.toCloud()) } }
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
     suspend fun deleteCategory(categoryId: String): Result<Unit> {
         return try {
             require(categoryId.isNotBlank()) { "معرف التصنيف غير صالح" }
@@ -305,8 +277,11 @@ class PosRepository(
             val saleItemsToSync = mutableListOf<SaleItemEntity>()
 
             val receipt = db.withTransaction {
-                val todayOrderCount = dao.countSalesSince(startOfToday)
-                val resolvedOrderNum = "#${101 + todayOrderCount}"
+                val todaySales = dao.getAllSalesOnce().filter { it.createdAtMillis >= startOfToday }
+                val maxTodayNum = todaySales
+                    .mapNotNull { it.orderNumber.removePrefix("#").trim().toIntOrNull() }
+                    .maxOrNull()
+                val resolvedOrderNum = "#${maxOf(101 + todaySales.size, (maxTodayNum ?: 100) + 1)}"
                 val lowStockAfterSale = mutableListOf<Product>()
                 var subtotal = 0.0
                 var grossProfitBeforeDiscount = 0.0

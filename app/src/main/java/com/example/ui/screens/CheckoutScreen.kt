@@ -80,20 +80,12 @@ import com.example.ui.components.ProSalesEmptyState
 import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.QrBarcodeScannerDialog
 import com.example.ui.components.formatCurrency
+import com.example.ui.components.parseDecimalInput
 import com.example.ui.components.printReceiptOnDevice
 import com.example.ui.components.toPrintable
 import com.example.ui.state.UiState
 import com.example.ui.theme.LocalProSalesColors
 import kotlin.math.abs
-
-private val quickAddOnPresets = listOf(
-    "جبنة إضافية",
-    "صوص زيادة",
-    "بدون بصل",
-    "حار",
-    "بدون سكر",
-    "تغليف خاص"
-)
 
 @Composable
 fun CheckoutScreen(
@@ -107,7 +99,6 @@ fun CheckoutScreen(
     onDecrementFromCart: (String) -> Unit,
     onRemoveFromCart: (String) -> Unit,
     onUpdateItemAddOns: (String, String) -> Unit,
-    onToggleItemAddOnChip: (String, String) -> Unit,
     onClearCart: () -> Unit,
     onCompleteOrder: (
         paymentMethod: PaymentMethod,
@@ -152,12 +143,12 @@ fun CheckoutScreen(
     val totalUnits = remember(cartItems) { cartItems.sumOf { it.quantity } }
     val subtotalAmount = remember(cartItems) { cartItems.sumOf { it.lineTotal } }
     val discountValue = remember(discountStr, subtotalAmount) {
-        (discountStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, subtotalAmount)
+        (parseDecimalInput(discountStr) ?: 0.0).coerceIn(0.0, subtotalAmount)
     }
     val taxableBase = (subtotalAmount - discountValue).coerceAtLeast(0.0)
     val taxAmount = taxableBase * (taxRate / 100.0)
     val finalTotal = taxableBase + taxAmount
-    val cashReceived = cashReceivedStr.toDoubleOrNull()
+    val cashReceived = parseDecimalInput(cashReceivedStr)
 
     fun resetOrderInputs() {
         customerName = ""
@@ -193,60 +184,72 @@ fun CheckoutScreen(
                             )
                             .padding(16.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ShoppingBag,
-                                        contentDescription = "طلب جديد",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "طلب جديد • تشيك أوت",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "اختر المنتجات وأضف رغبات الزبون ثم اطبع الإيصال مباشرة",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            GeminiTriggerChip(
-                                onClick = onOpenGemini,
-                                compact = true
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(14.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ShoppingBag,
+                                            contentDescription = "طلب جديد",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "طلب جديد • تشيك أوت",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "رقم الطلب",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                    )
-                                    Text(
-                                        text = nextOrderNumber,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold
+                                        text = "اختر المنتجات وأضف رغبات الزبون ثم اطبع الإيصال مباشرة",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "رقم الطلب",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                        )
+                                        Text(
+                                            text = nextOrderNumber,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                GeminiTriggerChip(
+                                    onClick = onOpenGemini,
+                                    compact = true
+                                )
                             }
                         }
                     }
@@ -310,8 +313,8 @@ fun CheckoutScreen(
                         OutlinedTextField(
                             value = customerName,
                             onValueChange = { if (it.length <= 60) customerName = it },
-                            label = { Text("اسم الزبون أو رقم الطاولة (اختياري)") },
-                            placeholder = { Text("مثال: محمد • طاولة ٤") },
+                            label = { Text("اسم الزبون أو رقم الطلب / الطاولة (اختياري)") },
+                            placeholder = { Text("أدخل الاسم أو الرقم عند الحاجة") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -439,8 +442,7 @@ fun CheckoutScreen(
                         onIncrement = { onAddToCart(line.product) },
                         onDecrement = { onDecrementFromCart(line.product.id) },
                         onRemove = { onRemoveFromCart(line.product.id) },
-                        onAddOnsChange = { text -> onUpdateItemAddOns(line.product.id, text) },
-                        onTogglePresetChip = { tag -> onToggleItemAddOnChip(line.product.id, tag) }
+                        onAddOnsChange = { text -> onUpdateItemAddOns(line.product.id, text) }
                     )
                 }
 
@@ -460,7 +462,7 @@ fun CheckoutScreen(
                                 value = orderGeneralExtras,
                                 onValueChange = { if (it.length <= 200) orderGeneralExtras = it },
                                 label = { Text("إضافات وملاحظات عامة للطلب (اختياري)") },
-                                placeholder = { Text("مثال: كاتشب ومايونيز زيادة، تقطيع أنصاف، بدون ثلج...") },
+                                placeholder = { Text("أضف أي ملاحظات أو طلبات خاصة بالطلب...") },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.EditNote,
@@ -781,8 +783,7 @@ private fun CheckoutOrderItemCard(
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
     onRemove: () -> Unit,
-    onAddOnsChange: (String) -> Unit,
-    onTogglePresetChip: (String) -> Unit
+    onAddOnsChange: (String) -> Unit
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -801,7 +802,7 @@ private fun CheckoutOrderItemCard(
                 ProductThumbnail(
                     imagePath = line.product.imagePath,
                     contentDescription = line.product.name,
-                    size = 42.dp,
+                    size = 46.dp,
                     cornerRadius = 10.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -820,27 +821,6 @@ private fun CheckoutOrderItemCard(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                IconButton(onClick = onDecrement) {
-                    Icon(
-                        imageVector = Icons.Rounded.Remove,
-                        contentDescription = "إنقاص ${line.product.name}"
-                    )
-                }
-                Text(
-                    text = "${line.quantity}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                IconButton(
-                    onClick = onIncrement,
-                    enabled = line.quantity < line.product.quantity
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "زيادة ${line.product.name}"
-                    )
-                }
                 IconButton(onClick = onRemove) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
@@ -850,36 +830,56 @@ private fun CheckoutOrderItemCard(
                 }
             }
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "الكمية المطلوبة",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onDecrement) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "إنقاص ${line.product.name}"
+                            )
+                        }
+                        Text(
+                            text = "${line.quantity}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        IconButton(
+                            onClick = onIncrement,
+                            enabled = line.quantity < line.product.quantity
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "زيادة ${line.product.name}"
+                            )
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = line.addOns,
                 onValueChange = onAddOnsChange,
-                label = { Text("إضافات وتعديلات الزبون لهذا الصنف") },
-                placeholder = { Text("مثال: بدون بصل، صوص زيادة، جبنة...") },
+                label = { Text("إضافات أو ملاحظات الزبون لهذا الصنف") },
+                placeholder = { Text("اكتب أي إضافة أو تعديل يرغبه الزبون...") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("checkout_item_addons_${line.product.id}")
             )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                quickAddOnPresets.forEach { preset ->
-                    val selected = line.addOns.split("،").map { it.trim() }.contains(preset)
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onTogglePresetChip(preset) },
-                        label = {
-                            Text(
-                                text = preset,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    )
-                }
-            }
         }
     }
 }

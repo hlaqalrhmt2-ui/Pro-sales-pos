@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,6 +85,7 @@ import com.example.ui.components.ProfessionalReceiptPreviewModal
 import com.example.ui.components.QrBarcodeScannerDialog
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.formatCurrency
+import com.example.ui.components.parseDecimalInput
 import com.example.ui.components.toPrintable
 import com.example.ui.state.UiState
 import com.example.ui.theme.LocalProSalesColors
@@ -126,7 +130,7 @@ fun PosScreen(
     val totalUnits = remember(cartItems) { cartItems.sumOf { it.quantity } }
     val subtotalAmount = remember(cartItems) { cartItems.sumOf { it.lineTotal } }
     val discountValue = remember(discountStr, subtotalAmount) {
-        (discountStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, subtotalAmount)
+        (parseDecimalInput(discountStr) ?: 0.0).coerceIn(0.0, subtotalAmount)
     }
     val taxableBase = (subtotalAmount - discountValue).coerceAtLeast(0.0)
     val taxAmount = taxableBase * (taxRate / 100.0)
@@ -156,8 +160,12 @@ fun PosScreen(
                             Text(
                                 text = "نقطة البيع",
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -173,7 +181,7 @@ fun PosScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.CurrencyExchange,
@@ -183,10 +191,11 @@ fun PosScreen(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "${currency.arabicName} (${currency.symbol})",
+                                            text = currency.symbol,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -442,7 +451,9 @@ fun PosScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(580.dp)
+                    .heightIn(min = 340.dp, max = 600.dp)
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
                 CartCheckoutContent(
                     cartItems = cartItems,
@@ -539,7 +550,8 @@ private fun PosProductTile(
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Text(
                         text = product.categoryName.ifBlank { "عام" },
@@ -551,6 +563,7 @@ private fun PosProductTile(
                     )
                 }
                 if (inCartQty > 0L) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -665,7 +678,7 @@ private fun CartCheckoutContent(
 ) {
     val semantic = LocalProSalesColors.current
     var cashReceivedStr by remember(cartItems.isEmpty()) { mutableStateOf("") }
-    val cashReceived = cashReceivedStr.toDoubleOrNull()
+    val cashReceived = parseDecimalInput(cashReceivedStr)
     val totalUnits = remember(cartItems) { cartItems.sumOf { it.quantity } }
 
     Column(
@@ -800,18 +813,19 @@ private fun CartCheckoutContent(
                         label = { Text("المدفوع (${currency.symbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = invoiceNote,
-                        onValueChange = { if (it.length <= 200) onNoteChange(it) },
-                        label = { Text("ملاحظة (اختياري)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1.1f)
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = invoiceNote,
+                onValueChange = { if (it.length <= 200) onNoteChange(it) },
+                label = { Text("ملاحظة على الفاتورة (اختياري)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             Surface(

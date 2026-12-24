@@ -45,6 +45,7 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore || rm -f debug.keystore
           fi
           if [ ! -s debug.keystore ]; then
+            echo "::warning title=Google Sign-In SHA-1 Warning::debug.keystore.base64 was missing; generated a temporary keystore. Google Sign-In will fail until its SHA-1 is registered in Firebase or debug.keystore.base64 is pushed."
             rm -f debug.keystore
             keytool -genkeypair -noprompt \
               -keystore debug.keystore \

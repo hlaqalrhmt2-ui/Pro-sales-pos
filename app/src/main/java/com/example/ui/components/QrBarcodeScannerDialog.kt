@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.mlkit.vision.MlKitAnalyzer
@@ -204,6 +207,8 @@ private fun CameraQrPreviewBox(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var torchEnabled by remember { mutableStateOf(false) }
+    var hasFlash by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
     val hasEmittedScan = remember { AtomicBoolean(false) }
 
     val barcodeScanner = remember {
@@ -233,17 +238,50 @@ private fun CameraQrPreviewBox(
                 onCodeScanned(firstValid)
             }
         }
-        cameraController.setImageAnalysisAnalyzer(mainExecutor, analyzer)
-        cameraController.bindToLifecycle(lifecycleOwner)
+        val bindResult = runCatching {
+            cameraController.setImageAnalysisAnalyzer(mainExecutor, analyzer)
+            cameraController.bindToLifecycle(lifecycleOwner)
+            hasFlash = cameraController.cameraInfo?.hasFlashUnit() == true
+        }
+        if (bindResult.isFailure) {
+            cameraError = "تعذر تشغيل الكاميرا على هذا الجهاز."
+        }
 
         onDispose {
-            cameraController.clearImageAnalysisAnalyzer()
-            cameraController.unbind()
-            barcodeScanner.close()
+            runCatching {
+                cameraController.clearImageAnalysisAnalyzer()
+                cameraController.unbind()
+            }
+            runCatching { barcodeScanner.close() }
         }
     }
 
     Box(modifier = modifier.background(Color.Black)) {
+        if (cameraError != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CameraAlt,
+                    contentDescription = "خطأ الكاميرا",
+                    tint = Color.White,
+                    modifier = Modifier.size(40.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = cameraError.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+            }
+            return@Box
+        }
+
         AndroidView(
             factory = { ctx ->
                 PreviewView(ctx).apply {
@@ -267,7 +305,7 @@ private fun CameraQrPreviewBox(
                 )
         )
 
-        // Bottom prompt + torch toggle
+        // Bottom prompt + torch toggle (only when flash unit exists)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -284,22 +322,26 @@ private fun CameraQrPreviewBox(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-            Surface(
-                onClick = {
-                    val next = !torchEnabled
-                    torchEnabled = next
-                    cameraController.enableTorch(next)
-                },
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.18f),
-                modifier = Modifier.testTag("qr_scanner_torch_button")
-            ) {
-                Icon(
-                    imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                    contentDescription = if (torchEnabled) "إيقاف الفلاش" else "تشغيل الفلاش",
-                    tint = Color.White,
-                    modifier = Modifier.padding(10.dp)
-                )
+            if (hasFlash) {
+                Surface(
+                    onClick = {
+                        val next = !torchEnabled
+                        runCatching {
+                            cameraController.enableTorch(next)
+                            torchEnabled = next
+                        }
+                    },
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.18f),
+                    modifier = Modifier.testTag("qr_scanner_torch_button")
+                ) {
+                    Icon(
+                        imageVector = if (torchEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                        contentDescription = if (torchEnabled) "إيقاف الفلاش" else "تشغيل الفلاش",
+                        tint = Color.White,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
         }
     }
@@ -310,6 +352,7 @@ private fun CameraPermissionFallback(
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -355,6 +398,20 @@ private fun CameraPermissionFallback(
                     .testTag("grant_camera_permission_button")
             ) {
                 Text("تفعيل الكاميرا للمسح")
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("فتح إعدادات الإذن")
             }
         }
     }

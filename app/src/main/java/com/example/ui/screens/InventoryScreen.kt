@@ -99,7 +99,6 @@ fun InventoryScreen(
     onRestockProduct: (Product, Long) -> Unit,
     onDeleteProduct: (Product) -> Unit,
     onAddCategory: (String, String, (String) -> Unit) -> Unit,
-    onAddSuggestedCategories: () -> Unit,
     onDeleteCategory: (Category) -> Unit,
     onOpenGemini: () -> Unit,
     modifier: Modifier = Modifier
@@ -158,18 +157,23 @@ fun InventoryScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "إدارة المخزون",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${products.size} منتج مسجل • ${categories.size} تصنيف",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -398,7 +402,6 @@ fun InventoryScreen(
                 categories = categories,
                 isBusy = isBusy,
                 onAddCategory = { name -> onAddCategory(name, "#2563EB") {} },
-                onAddSuggested = onAddSuggestedCategories,
                 onDeleteCategory = onDeleteCategory,
                 onClose = { showCategorySheet = false }
             )
@@ -1003,7 +1006,6 @@ private fun CategoryManagerSheetContent(
     categories: List<Category>,
     isBusy: Boolean,
     onAddCategory: (String) -> Unit,
-    onAddSuggested: () -> Unit,
     onDeleteCategory: (Category) -> Unit,
     onClose: () -> Unit
 ) {
@@ -1058,16 +1060,9 @@ private fun CategoryManagerSheetContent(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "لا توجد تصنيفات مضافة بعد.",
+                        text = "لا توجد تصنيفات مضافة بعد. اكتب اسم التصنيف الذي تريده بالأعلى واضغط إضافة.",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = onAddSuggested,
-                        enabled = !isBusy
-                    ) {
-                        Text("إضافة تصنيفات مقترحة (مشروبات، مخبوزات...)")
-                    }
                 }
             }
         } else {

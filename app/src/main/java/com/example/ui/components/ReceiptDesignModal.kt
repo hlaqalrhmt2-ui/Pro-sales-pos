@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,6 +111,8 @@ fun ReceiptDesignModalSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
@@ -117,7 +121,10 @@ fun ReceiptDesignModalSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Palette,
                         contentDescription = "استوديو تصميم الفاتورة",
@@ -127,7 +134,9 @@ fun ReceiptDesignModalSheet(
                     Text(
                         text = "تصميم الفاتورة وشعار المطعم",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 TextButton(onClick = onDismiss) {
@@ -212,7 +221,7 @@ fun ReceiptDesignModalSheet(
                 value = subtitleOrAddress,
                 onValueChange = { if (it.length <= 80) subtitleOrAddress = it },
                 label = { Text("العنوان أو رقم الهاتف (اختياري)") },
-                placeholder = { Text("مثال: عمان - شارع المدينة • 0790000000") },
+                placeholder = { Text("أدخل العنوان أو رقم الهاتف") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -333,7 +342,7 @@ fun ReceiptDesignModalSheet(
                 Button(
                     onClick = {
                         onSave(
-                            storeName.trim().ifEmpty { "مطعم ومتجر الخير" },
+                            storeName.trim(),
                             subtitleOrAddress.trim(),
                             logoPath,
                             selectedTemplate,

@@ -88,7 +88,7 @@ enum class ReceiptTemplate(
 }
 
 data class StoreSettings(
-    val storeName: String = "مطعم ومتجر الخير",
+    val storeName: String = "",
     val storeSubtitleOrAddress: String = "",
     val storeLogoPath: String? = null,
     val currency: CurrencyConfig = CurrencyConfig.JOD,
@@ -99,8 +99,12 @@ data class StoreSettings(
     val showOrderNumberOnReceipt: Boolean = true,
     val showBarcodeOnReceipt: Boolean = true,
     val receiptFooterText: String = "شكراً لزيارتكم • نتشرف بخدمتكم",
-    val updateRepoSlug: String = ""
-)
+    val updateRepoSlug: String = "",
+    val hasSkippedSignIn: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false
+) {
+    fun displayStoreName(): String = storeName.trim().ifEmpty { "متجري" }
+}
 
 enum class PaymentMethod(val arabicLabel: String) {
     CASH("نقداً"),

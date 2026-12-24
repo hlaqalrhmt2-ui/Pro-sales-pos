@@ -22,8 +22,10 @@ private val Context.proSalesSettingsStore: DataStore<Preferences> by preferences
 class StoreSettingsRepository(private val context: Context) {
 
     val settingsFlow: Flow<StoreSettings> = context.proSalesSettingsStore.data.map { prefs ->
+        val rawName = prefs[KEY_STORE_NAME]?.trim().orEmpty()
+        val cleanName = if (rawName == LEGACY_TEMPLATE_NAME) "" else rawName
         StoreSettings(
-            storeName = prefs[KEY_STORE_NAME]?.takeIf { it.isNotBlank() } ?: "مطعم ومتجر الخير",
+            storeName = cleanName,
             storeSubtitleOrAddress = prefs[KEY_STORE_SUBTITLE] ?: "",
             storeLogoPath = prefs[KEY_STORE_LOGO_PATH]?.takeIf { it.isNotBlank() },
             currency = CurrencyConfig.fromCode(prefs[KEY_CURRENCY_CODE]),
@@ -35,7 +37,9 @@ class StoreSettingsRepository(private val context: Context) {
             showBarcodeOnReceipt = prefs[KEY_SHOW_BARCODE] ?: true,
             receiptFooterText = prefs[KEY_RECEIPT_FOOTER]?.takeIf { it.isNotBlank() }
                 ?: "شكراً لزيارتكم • نتشرف بخدمتكم",
-            updateRepoSlug = prefs[KEY_UPDATE_REPO_SLUG] ?: ""
+            updateRepoSlug = prefs[KEY_UPDATE_REPO_SLUG] ?: "",
+            hasSkippedSignIn = prefs[KEY_SKIPPED_SIGN_IN] ?: false,
+            hasCompletedOnboarding = prefs[KEY_ONBOARDING_DONE] ?: false
         )
     }
 
@@ -46,7 +50,7 @@ class StoreSettingsRepository(private val context: Context) {
     }
 
     suspend fun updateStoreName(name: String) {
-        val cleaned = name.trim().take(50).ifEmpty { "مطعم ومتجر الخير" }
+        val cleaned = name.trim().take(50)
         context.proSalesSettingsStore.edit { prefs ->
             prefs[KEY_STORE_NAME] = cleaned
         }
@@ -82,7 +86,7 @@ class StoreSettingsRepository(private val context: Context) {
         footerText: String
     ) {
         context.proSalesSettingsStore.edit { prefs ->
-            prefs[KEY_STORE_NAME] = storeName.trim().take(50).ifEmpty { "مطعم ومتجر الخير" }
+            prefs[KEY_STORE_NAME] = storeName.trim().take(50)
             prefs[KEY_STORE_SUBTITLE] = subtitleOrAddress.trim().take(90)
             if (storeLogoPath.isNullOrBlank()) {
                 prefs.remove(KEY_STORE_LOGO_PATH)
@@ -104,6 +108,41 @@ class StoreSettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setSkippedSignIn(skipped: Boolean) {
+        context.proSalesSettingsStore.edit { prefs ->
+            prefs[KEY_SKIPPED_SIGN_IN] = skipped
+        }
+    }
+
+    suspend fun completeOnboarding(
+        storeName: String,
+        subtitleOrAddress: String,
+        storeLogoPath: String?,
+        currency: CurrencyConfig,
+        taxRatePercent: Double,
+        themeMode: AppThemeMode
+    ) {
+        context.proSalesSettingsStore.edit { prefs ->
+            prefs[KEY_STORE_NAME] = storeName.trim().take(50)
+            prefs[KEY_STORE_SUBTITLE] = subtitleOrAddress.trim().take(90)
+            if (storeLogoPath.isNullOrBlank()) {
+                prefs.remove(KEY_STORE_LOGO_PATH)
+            } else {
+                prefs[KEY_STORE_LOGO_PATH] = storeLogoPath
+            }
+            prefs[KEY_CURRENCY_CODE] = currency.code
+            prefs[KEY_TAX_RATE] = taxRatePercent.coerceIn(0.0, 50.0)
+            prefs[KEY_THEME_MODE] = themeMode.name
+            prefs[KEY_ONBOARDING_DONE] = true
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.proSalesSettingsStore.edit { prefs ->
+            prefs[KEY_ONBOARDING_DONE] = completed
+        }
+    }
+
     suspend fun applySyncedSettings(
         storeName: String,
         storeSubtitleOrAddress: String,
@@ -116,8 +155,10 @@ class StoreSettingsRepository(private val context: Context) {
         footerText: String,
         existingLogoPath: String?
     ) {
+        val rawName = storeName.trim().take(50)
+        val cleanName = if (rawName == LEGACY_TEMPLATE_NAME) "" else rawName
         context.proSalesSettingsStore.edit { prefs ->
-            prefs[KEY_STORE_NAME] = storeName.trim().take(50).ifEmpty { "مطعم ومتجر الخير" }
+            prefs[KEY_STORE_NAME] = cleanName
             prefs[KEY_STORE_SUBTITLE] = storeSubtitleOrAddress.trim().take(90)
             prefs[KEY_CURRENCY_CODE] = currency.code
             prefs[KEY_TAX_RATE] = taxRatePercent.coerceIn(0.0, 50.0)
@@ -134,6 +175,7 @@ class StoreSettingsRepository(private val context: Context) {
     }
 
     private companion object {
+        const val LEGACY_TEMPLATE_NAME = "مطعم ومتجر الخير"
         val KEY_STORE_NAME = stringPreferencesKey("store_name")
         val KEY_STORE_SUBTITLE = stringPreferencesKey("store_subtitle")
         val KEY_STORE_LOGO_PATH = stringPreferencesKey("store_logo_path")
@@ -146,5 +188,7 @@ class StoreSettingsRepository(private val context: Context) {
         val KEY_SHOW_BARCODE = booleanPreferencesKey("show_barcode_on_receipt")
         val KEY_RECEIPT_FOOTER = stringPreferencesKey("receipt_footer_text")
         val KEY_UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val KEY_SKIPPED_SIGN_IN = booleanPreferencesKey("skipped_sign_in")
+        val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     }
 }

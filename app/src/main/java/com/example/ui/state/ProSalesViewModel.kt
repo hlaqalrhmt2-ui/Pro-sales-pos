@@ -191,8 +191,13 @@ class ProSalesViewModel(
         .map { state ->
             val sales = (state as? UiState.Success)?.data.orEmpty()
             val startOfToday = startOfDayMillis(Date())
+            val maxTodayNum = sales
+                .filter { it.createdAtMillis >= startOfToday }
+                .mapNotNull { it.orderNumber.removePrefix("#").trim().toIntOrNull() }
+                .maxOrNull()
             val todayCount = sales.count { it.createdAtMillis >= startOfToday }
-            "#${101 + todayCount}"
+            val nextNum = maxOf(101 + todayCount, (maxTodayNum ?: 100) + 1)
+            "#$nextNum"
         }
         .stateIn(
             scope = viewModelScope,
@@ -312,7 +317,11 @@ class ProSalesViewModel(
     }
 
     fun syncNow() {
-        val uid = currentUserId ?: return
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            _snackbarMessage.value = "اربط حساب جوجل من الإعدادات لتفعيل المزامنة السحابية"
+            return
+        }
         viewModelScope.launch {
             _cloudSyncStatus.value = CloudSyncStatus.Syncing
             val res = repository.performInitialCloudMerge(uid, settingsRepository)
@@ -483,20 +492,6 @@ class ProSalesViewModel(
         _cartAddOns.update { current ->
             if (clipped.isEmpty()) current - productId else current + (productId to clipped)
         }
-    }
-
-    fun toggleCartItemAddOnChip(productId: String, addOnTag: String) {
-        val existing = _cartAddOns.value[productId].orEmpty()
-        val tokens = existing.split("،")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toMutableList()
-        if (tokens.contains(addOnTag)) {
-            tokens.remove(addOnTag)
-        } else {
-            tokens.add(addOnTag)
-        }
-        updateCartItemAddOns(productId, tokens.joinToString("، "))
     }
 
     fun clearCart() {
@@ -687,16 +682,43 @@ class ProSalesViewModel(
         }
     }
 
-    fun addSuggestedCategories() {
+    fun completeOnboarding(
+        storeName: String,
+        subtitleOrAddress: String,
+        storeLogoPath: String?,
+        currency: CurrencyConfig,
+        taxRatePercent: Double,
+        themeMode: AppThemeMode,
+        customCategories: List<String>,
+        onFinished: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.addSuggestedCategories()
+            settingsRepository.completeOnboarding(
+                storeName = storeName,
+                subtitleOrAddress = subtitleOrAddress,
+                storeLogoPath = storeLogoPath,
+                currency = currency,
+                taxRatePercent = taxRatePercent,
+                themeMode = themeMode
+            )
+            val palette = listOf("#2563EB", "#0D9488", "#7C3AED", "#D97706", "#DC2626", "#059669")
+            customCategories
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .forEachIndexed { idx, catName ->
+                    repository.addCategory(catName, palette[idx % palette.size])
+                }
+            repository.pushStoreSettingsToCloud(settingsRepository.settingsFlow.first())
             _isBusy.value = false
-            result.onSuccess {
-                _snackbarMessage.value = "تمت إضافة التصنيفات المقترحة"
-            }.onFailure { err ->
-                _snackbarMessage.value = err.localizedMessage ?: "تعذر إضافة التصنيفات"
-            }
+            onFinished()
+        }
+    }
+
+    fun reopenTutorial() {
+        viewModelScope.launch {
+            settingsRepository.setOnboardingCompleted(false)
         }
     }
 
@@ -1024,7 +1046,16 @@ class ProSalesViewModel(
     }
 
     private fun normalizeArabicForMatch(text: String): String {
-        return text.trim().lowercase()
+        val mapped = buildString(text.length) {
+            text.forEach { ch ->
+                when (ch) {
+                    in '٠'..'٩' -> append((ch - '٠' + '0'.code).toChar())
+                    in '۰'..'۹' -> append((ch - '۰' + '0'.code).toChar())
+                    else -> append(ch)
+                }
+            }
+        }
+        return mapped.trim().lowercase()
             .replace('أ', 'ا')
             .replace('إ', 'ا')
             .replace('آ', 'ا')

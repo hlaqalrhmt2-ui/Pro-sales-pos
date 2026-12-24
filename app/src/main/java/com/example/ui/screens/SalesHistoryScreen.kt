@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -138,15 +141,36 @@ fun SalesHistoryScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 GeminiTriggerChip(
                     onClick = onOpenGemini,
-                    compact = true,
-                    modifier = Modifier.padding(end = if (filteredSales.isNotEmpty()) 8.dp else 0.dp)
+                    compact = true
                 )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !todayOnly,
+                        onClick = { todayOnly = false },
+                        label = { Text("الكل") }
+                    )
+                    FilterChip(
+                        selected = todayOnly,
+                        onClick = { todayOnly = true },
+                        label = { Text("اليوم") }
+                    )
+                }
                 if (filteredSales.isNotEmpty()) {
                     val periodTitle = if (todayOnly) "تقرير مبيعات اليوم" else "تقرير المبيعات الشامل"
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
@@ -159,7 +183,7 @@ fun SalesHistoryScreen(
                                     currency = currency
                                 )
                             },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("print_sales_report_button")
@@ -169,7 +193,7 @@ fun SalesHistoryScreen(
                                 contentDescription = "طباعة التقرير",
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("طباعة")
                         }
                         FilledTonalButton(
@@ -190,7 +214,7 @@ fun SalesHistoryScreen(
                                 }
                                 shareArabicText(context, periodTitle, report)
                             },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("share_sales_report_button")
@@ -200,27 +224,11 @@ fun SalesHistoryScreen(
                                 contentDescription = "مشاركة التقرير",
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("مشاركة")
                         }
                     }
                 }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                FilterChip(
-                    selected = !todayOnly,
-                    onClick = { todayOnly = false },
-                    label = { Text("جميع الفواتير") }
-                )
-                FilterChip(
-                    selected = todayOnly,
-                    onClick = { todayOnly = true },
-                    label = { Text("فواتير اليوم") }
-                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -346,6 +354,8 @@ fun SalesHistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Row(

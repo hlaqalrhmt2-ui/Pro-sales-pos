@@ -72,6 +72,7 @@ import com.example.ui.screens.AuthWelcomeScreen
 import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InventoryScreen
+import com.example.ui.screens.OnboardingTutorialScreen
 import com.example.ui.screens.PosScreen
 import com.example.ui.screens.SalesHistoryScreen
 import com.example.ui.state.GeminiUiCommand
@@ -80,6 +81,7 @@ import com.example.ui.theme.ProSalesTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 const val ROUTE_DASHBOARD = "dashboard"
@@ -139,9 +141,10 @@ fun ProSalesApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settingsRepo = remember(context) { StoreSettingsRepository(context.applicationContext) }
-    val storeSettingsForTheme by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
-        initialValue = StoreSettings()
+    val storeSettingsNullable by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = null
     )
+    val storeSettingsForTheme = storeSettingsNullable ?: StoreSettings()
     val currentUser by remember { Firebase.auth.authStateFlow() }.collectAsStateWithLifecycle(
         initialValue = Firebase.auth.currentUser
     )
@@ -150,7 +153,8 @@ fun ProSalesApp() {
     var authError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
+        val persisted = settingsRepo.settingsFlow.first()
+        if (Firebase.auth.currentUser == null && !persisted.hasSkippedSignIn) {
             GoogleAuthHelper.attemptAutoSignIn(context)
         }
     }
@@ -163,7 +167,11 @@ fun ProSalesApp() {
 
     ProSalesTheme(darkTheme = isDarkTheme) {
         val activeUser = currentUser
-        if (activeUser == null) {
+        val loadedSettings = storeSettingsNullable
+        val showWelcome = loadedSettings != null && activeUser == null && !loadedSettings.hasSkippedSignIn
+        if (loadedSettings == null) {
+            // Brief wait for DataStore so returning users never see a login or onboarding flash
+        } else if (showWelcome) {
             AuthWelcomeScreen(
                 isSigningIn = isSigningIn,
                 errorMessage = authError,
@@ -174,10 +182,11 @@ fun ProSalesApp() {
                             authError = null
                             when (val outcome = GoogleAuthHelper.signInWithGoogle(context)) {
                                 is GoogleSignInOutcome.Success -> {
+                                    settingsRepo.setSkippedSignIn(false)
                                     authError = null
                                 }
-                                GoogleSignInOutcome.Cancelled -> {
-                                    authError = null
+                                is GoogleSignInOutcome.Cancelled -> {
+                                    authError = outcome.reasonMessage
                                 }
                                 is GoogleSignInOutcome.Failure -> {
                                     authError = outcome.message
@@ -186,13 +195,50 @@ fun ProSalesApp() {
                             isSigningIn = false
                         }
                     }
+                },
+                onSkipSignInClick = {
+                    if (!isSigningIn) {
+                        scope.launch {
+                            authError = null
+                            settingsRepo.setSkippedSignIn(true)
+                        }
+                    }
                 }
             )
-        } else {
-            key(activeUser.uid) {
-                AuthenticatedProSalesContent(
+        } else if (!showWelcome) {
+            key(activeUser?.uid ?: "local_guest") {
+                ProSalesMainContent(
                     user = activeUser,
-                    isDarkTheme = isDarkTheme
+                    persistedSettings = loadedSettings,
+                    isDarkTheme = isDarkTheme,
+                    isSigningInFromSettings = isSigningIn,
+                    authErrorFromSettings = authError,
+                    onLinkGoogleFromSettings = {
+                        if (!isSigningIn) {
+                            scope.launch {
+                                isSigningIn = true
+                                authError = null
+                                when (val outcome = GoogleAuthHelper.signInWithGoogle(context)) {
+                                    is GoogleSignInOutcome.Success -> {
+                                        settingsRepo.setSkippedSignIn(false)
+                                        authError = null
+                                    }
+                                    is GoogleSignInOutcome.Cancelled -> {
+                                        authError = outcome.reasonMessage
+                                    }
+                                    is GoogleSignInOutcome.Failure -> {
+                                        authError = outcome.message
+                                    }
+                                }
+                                isSigningIn = false
+                            }
+                        }
+                    },
+                    onSignedOut = {
+                        scope.launch {
+                            settingsRepo.setSkippedSignIn(false)
+                        }
+                    }
                 )
             }
         }
@@ -200,15 +246,21 @@ fun ProSalesApp() {
 }
 
 @Composable
-private fun AuthenticatedProSalesContent(
-    user: FirebaseUser,
-    isDarkTheme: Boolean
+private fun ProSalesMainContent(
+    user: FirebaseUser?,
+    persistedSettings: StoreSettings,
+    isDarkTheme: Boolean,
+    isSigningInFromSettings: Boolean,
+    authErrorFromSettings: String?,
+    onLinkGoogleFromSettings: () -> Unit,
+    onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val vmKey = user?.uid?.let { "prosales_vm_$it" } ?: "prosales_vm_local_guest"
 
     val viewModel: ProSalesViewModel = viewModel(
-        key = "prosales_vm_${user.uid}",
+        key = vmKey,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -216,11 +268,11 @@ private fun AuthenticatedProSalesContent(
                 }
                 val db = ProSalesDatabase.getInstance(app)
                 val settingsRepo = StoreSettingsRepository(app)
-                val cloudSync = CloudSyncRepository(app)
+                val cloudSync = if (user != null) CloudSyncRepository(app) else null
                 ProSalesViewModel(
                     repository = PosRepository(db = db, cloudSync = cloudSync),
                     settingsRepository = settingsRepo,
-                    currentUserId = user.uid,
+                    currentUserId = user?.uid,
                     cloudSync = cloudSync
                 )
             }
@@ -257,6 +309,7 @@ private fun AuthenticatedProSalesContent(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showReceiptDesignSheet by remember { mutableStateOf(false) }
     var showGeminiSheet by remember { mutableStateOf(false) }
+    var pendingInitialRoute by remember { mutableStateOf<String?>(null) }
 
     val navigateToTab: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -265,6 +318,15 @@ private fun AuthenticatedProSalesContent(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(persistedSettings.hasCompletedOnboarding, pendingInitialRoute) {
+        val target = pendingInitialRoute
+        if (persistedSettings.hasCompletedOnboarding && target != null) {
+            pendingInitialRoute = null
+            if (target != ROUTE_INVENTORY) openLowStockFilter = false
+            navigateToTab(target)
         }
     }
 
@@ -291,6 +353,31 @@ private fun AuthenticatedProSalesContent(
     }
 
     val lowStockCount = dashboardMetrics.lowStockProducts.size
+
+    if (!persistedSettings.hasCompletedOnboarding) {
+        OnboardingTutorialScreen(
+            initialSettings = persistedSettings,
+            isBusy = isBusy,
+            onThemeModePreview = viewModel::updateThemeMode,
+            onComplete = { name, subtitle, logo, currency, tax, theme, cats, openInv ->
+                viewModel.completeOnboarding(
+                    storeName = name,
+                    subtitleOrAddress = subtitle,
+                    storeLogoPath = logo,
+                    currency = currency,
+                    taxRatePercent = tax,
+                    themeMode = theme,
+                    customCategories = cats
+                ) {
+                    if (openInv) {
+                        openLowStockFilter = false
+                        pendingInitialRoute = ROUTE_INVENTORY
+                    }
+                }
+            }
+        )
+        return
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
@@ -383,7 +470,7 @@ private fun AuthenticatedProSalesContent(
                                 storeSettings = storeSettings,
                                 isDarkTheme = isDarkTheme,
                                 cloudSyncStatus = cloudSyncStatus,
-                                userEmail = user.email,
+                                userEmail = user?.email,
                                 metrics = dashboardMetrics,
                                 productsState = productsState,
                                 onNavigateToPos = { navigateToTab(ROUTE_POS) },
@@ -440,7 +527,6 @@ private fun AuthenticatedProSalesContent(
                                 onDecrementFromCart = viewModel::decrementFromCart,
                                 onRemoveFromCart = viewModel::removeFromCart,
                                 onUpdateItemAddOns = viewModel::updateCartItemAddOns,
-                                onToggleItemAddOnChip = viewModel::toggleCartItemAddOnChip,
                                 onClearCart = viewModel::clearCart,
                                 onCompleteOrder = viewModel::completeSale,
                                 onDismissReceipt = viewModel::dismissReceipt,
@@ -465,7 +551,6 @@ private fun AuthenticatedProSalesContent(
                                 onRestockProduct = viewModel::restockProduct,
                                 onDeleteProduct = viewModel::deleteProduct,
                                 onAddCategory = viewModel::addCategory,
-                                onAddSuggestedCategories = viewModel::addSuggestedCategories,
                                 onDeleteCategory = viewModel::deleteCategory,
                                 onOpenGemini = { showGeminiSheet = true }
                             )
@@ -494,20 +579,25 @@ private fun AuthenticatedProSalesContent(
             StoreSettingsModalSheet(
                 currentSettings = storeSettings,
                 appUpdateState = appUpdateState,
-                userDisplayName = user.displayName,
-                userEmail = user.email,
+                userDisplayName = user?.displayName,
+                userEmail = user?.email,
                 cloudSyncStatus = cloudSyncStatus,
+                isSigningIn = isSigningInFromSettings,
+                authErrorMessage = authErrorFromSettings,
+                onSignInWithGoogle = onLinkGoogleFromSettings,
                 onSyncNow = viewModel::syncNow,
                 onSignOut = {
                     scope.launch {
                         GoogleAuthHelper.signOutSafely(context) {
                             viewModel.stopCloudSync()
                         }
+                        onSignedOut()
                     }
                 },
                 onSave = viewModel::updateStoreSettings,
                 onUpdateThemeMode = viewModel::updateThemeMode,
                 onOpenReceiptDesign = { showReceiptDesignSheet = true },
+                onReplayTutorial = viewModel::reopenTutorial,
                 onCheckAppUpdate = viewModel::checkForAppUpdate,
                 onDismiss = { showSettingsSheet = false }
             )

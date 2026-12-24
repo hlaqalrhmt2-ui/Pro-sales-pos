@@ -34,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +58,7 @@ fun AuthWelcomeScreen(
     isSigningIn: Boolean,
     errorMessage: String?,
     onGoogleSignInClick: () -> Unit,
+    onSkipSignInClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalProSalesColors.current
@@ -228,6 +230,37 @@ fun AuthWelcomeScreen(
                     )
                 }
             }
+
+            OutlinedButton(
+                onClick = onSkipSignInClick,
+                enabled = !isSigningIn,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("skip_sign_in_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WifiOff,
+                    contentDescription = "تخطي تسجيل الدخول",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "تخطي تسجيل الدخول (العمل أوفلاين)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Text(
+                text = "عند التخطي تُحفظ جميع منتجاتك ومبيعاتك بأمان على هذا الجهاز، ويمكنك ربط حساب جوجل للمزامنة في أي وقت من الإعدادات.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
         }
     }
 }
